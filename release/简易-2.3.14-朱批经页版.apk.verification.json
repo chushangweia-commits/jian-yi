@@ -1,0 +1,13 @@
+{
+  "apk": "简易-2.3.14-朱批经页版.apk",
+  "sha256": "d8e7adc08b249d0130380e77e3d3eab2a94802b6335ec2212109f768a43cd0d0",
+  "verified": true,
+  "v1": false,
+  "v2": true,
+  "v3": true,
+  "signer_certificate_sha256": [
+    "745b57567f5499fb78357e4973c2456a449b165f3e6ed9f0f398bd5be4800c79"
+  ],
+  "errors": [],
+  "warnings": []
+}

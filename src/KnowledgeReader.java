@@ -129,10 +129,11 @@ public final class KnowledgeReader {
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(activity, 18), dp(activity, 8), dp(activity, 18), dp(activity, 8));
         final boolean fromSearch = activity instanceof MeihuaReferenceActivity;
-        Button back = button(activity, fromSearch ? "‹ 返回搜索" : "‹ 返回练习", false, new View.OnClickListener() {
+        String returnLabel = activity.getIntent().getBooleanExtra("from_liu_course", false) ? "返回课程" : fromSearch ? "返回搜索" : "返回练习";
+        Button back = button(activity, "‹ " + returnLabel, false, new View.OnClickListener() {
             @Override public void onClick(View view) { activity.finish(); }
         });
-        back.setContentDescription(fromSearch ? "知识点返回搜索" : "知识点返回练习");
+        back.setContentDescription("知识点" + returnLabel);
         toolbar.addView(back, new LinearLayout.LayoutParams(-2, -2));
         TextView label = label(activity, "知识图解", 13, JianYiUi.MUTED, false);
         label.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);

@@ -11,11 +11,12 @@ import subprocess
 import sys
 import zipfile
 
+from tools.toolchain import LUNAR, android_jar, build_tools, jdk_programs
+
 ROOT = Path(__file__).resolve().parent
-SECURITY = Path(os.environ.get("JIANYI_ANDROID_SECURITY", ROOT.parent / "security-clean"))
-TOOLS = Path(os.environ.get("JIANYI_ANDROID_TOOLS", ROOT / "tools/android-analysis"))
-JDK = TOOLS / "jdk/jdk-21.0.12.1+1/Contents/Home/bin"
-AAPT2 = SECURITY / "build-tools/aapt2-real"
+JAVA, JAVAC = jdk_programs()
+ANDROID_JAR = android_jar()
+AAPT2, D8 = build_tools()
 SOURCE = ROOT / "src"
 ASSETS = ROOT / "assets"
 SECRET_SCAN = ROOT / "tools/release-secret-scan.py"
@@ -39,13 +40,11 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-required_paths = [JDK / "javac", JDK / "java", AAPT2, TOOLS / "platform35/android.jar",
-                  TOOLS / "lunar-1.7.7.jar", TOOLS / "r8-9.5.26.jar", SECRET_SCAN]
+required_paths = [LUNAR, SECRET_SCAN]
 missing = [str(path) for path in required_paths if not path.exists()]
 if missing:
     raise SystemExit(
-        "Missing build prerequisites. Set JIANYI_ANDROID_TOOLS and "
-        "JIANYI_ANDROID_SECURITY as described in README.md."
+        "导出文件不完整：" + ", ".join(missing)
     )
 
 run([sys.executable, SECRET_SCAN, "--source"])
@@ -57,32 +56,32 @@ CLASSES.mkdir()
 DEX.mkdir()
 
 sources = sorted(SOURCE.glob("*.java"))
-if len(sources) != 41:
-    raise SystemExit(f"Expected 41 reviewed Java sources, found {len(sources)}")
+if len(sources) != 42:
+    raise SystemExit(f"Expected 42 reviewed Java sources, found {len(sources)}")
 for source in sources:
-    text = source.read_text()
+    text = source.read_text(encoding="utf-8")
     if not text.startswith("package " + OLD_NAMESPACE + ";"):
         raise SystemExit("Unexpected source namespace: " + str(source))
     text = text.replace("package " + OLD_NAMESPACE + ";", "package " + NEW_NAMESPACE + ";", 1)
     text = text.replace('"guest_', '"jianyi_')
-    (STAGED_SOURCE / source.name).write_text(text)
+    (STAGED_SOURCE / source.name).write_text(text, encoding="utf-8")
 
-run([JDK / "javac", "--release", "8", "-cp",
-     str(TOOLS / "platform35/android.jar") + ":" + str(TOOLS / "lunar-1.7.7.jar"),
+run([JAVAC, "--release", "8", "-encoding", "UTF-8", "-cp",
+     os.pathsep.join(map(str, (ANDROID_JAR, LUNAR))),
      "-d", CLASSES, *sorted(STAGED_SOURCE.glob("*.java"))])
 with zipfile.ZipFile(JAR, "w", zipfile.ZIP_DEFLATED) as output:
     for path in sorted(CLASSES.rglob("*.class")):
         output.write(path, path.relative_to(CLASSES).as_posix())
-run([JDK / "java", "-cp", TOOLS / "r8-9.5.26.jar", "com.android.tools.r8.D8",
-     "--release", "--min-api", "24", "--lib", TOOLS / "platform35/android.jar",
-     "--output", DEX, JAR, TOOLS / "lunar-1.7.7.jar"])
+run([JAVA, "-cp", D8, "com.android.tools.r8.D8",
+     "--release", "--min-api", "24", "--lib", ANDROID_JAR,
+     "--output", DEX, JAR, LUNAR])
 if sorted(path.name for path in DEX.glob("classes*.dex")) != ["classes.dex"]:
     raise SystemExit("Fresh release must contain exactly one DEX")
 
 run([AAPT2, "compile", "--dir", ROOT / "res", "-o", COMPILED_RES])
-run([AAPT2, "link", "-o", BASE, "-I", TOOLS / "platform35/android.jar",
+run([AAPT2, "link", "-o", BASE, "-I", ANDROID_JAR,
      "--manifest", ROOT / "AndroidManifest.xml", "--min-sdk-version", "24",
-     "--target-sdk-version", "35", "--version-code", "29", "--version-name", "2.3.11",
+     "--target-sdk-version", "35", "--version-code", "32", "--version-name", "2.3.14",
      "--auto-add-overlay", "-R", COMPILED_RES])
 
 with zipfile.ZipFile(BASE) as source, zipfile.ZipFile(UNSIGNED, "w") as output:
@@ -136,8 +135,8 @@ with zipfile.ZipFile(UNSIGNED) as apk:
 report = {
     "application_id": "app.jianyi.yixue",
     "runtime_namespace": NEW_NAMESPACE,
-    "version_code": 29,
-    "version_name": "2.3.11",
+    "version_code": 32,
+    "version_name": "2.3.14",
     "sources": len(sources),
     "provenance_marker": "jy.pv1.2026.gm.7f4d2a9c61e8",
     "unsigned_apk": str(UNSIGNED),

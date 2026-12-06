@@ -313,7 +313,8 @@ public final class AiReadingContext {
     private static String safeMethod(String method) {
         if (method == null) return "已有卦例";
         String value = method.trim();
-        for (String allowed : new String[] {"时间起卦", "数字起卦", "三数起卦 · 第三数取动爻", "三数起卦 · 三数求和取动爻", "卦例", "起卦", "古籍卦例"})
+        if (value.startsWith("测字起卦 · ")) return "测字起卦";
+        for (String allowed : new String[] {"时间起卦", "数字起卦", "三数起卦 · 第三数取动爻", "三数起卦 · 三数求和取动爻", "卦例", "起卦", "古籍卦例", "手动排盘", "测字起卦"})
             if (allowed.equals(value)) return value;
         return "已有卦例";
     }

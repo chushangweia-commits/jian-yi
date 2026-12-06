@@ -84,7 +84,11 @@ public final class BaziEngine {
 
     public static List<Rule> rules(android.content.Context context,Chart chart)throws Exception{
         byte[] raw;try(InputStream in=context.getAssets().open("appdata/bazi-ziping-rules.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);raw=out.toByteArray();}
-        JSONObject root=new JSONObject(new String(raw,StandardCharsets.UTF_8));JSONArray rows=root.getJSONArray("rules");ArrayList<Rule> result=new ArrayList<Rule>();
+        return rules(new JSONObject(new String(raw, StandardCharsets.UTF_8)), chart);
+    }
+
+    static List<Rule> rules(JSONObject database, Chart chart) throws Exception {
+        JSONArray rows=database.getJSONArray("rules");ArrayList<Rule> result=new ArrayList<Rule>();
         for(int i=0;i<rows.length();i++){JSONObject o=rows.getJSONObject(i);String applies=o.getString("applies");if("all".equals(applies)||contains(applies,chart.monthGod))result.add(new Rule(o));}
         return result;
     }
@@ -133,6 +137,7 @@ public final class BaziEngine {
     private static String themeQuestion(String god){if("比肩".equals(god)||"劫财".equals(god))return "面对目前的合作，我该怎样考虑分工和边界？";if("食神".equals(god)||"伤官".equals(god))return "我想发挥已有技能或新想法，可以先从哪一步做起？";if("正财".equals(god)||"偏财".equals(god))return "面对眼前的工作或机会，我应如何安排时间与资源？";if("正官".equals(god)||"七杀".equals(god))return "面对目前的责任或压力，我该如何安排下一步？";return "我想提升一项能力，该怎样选择学习方法和支持？";}
 
     private static boolean contains(String csv,String value){for(String item:csv.split(","))if(item.equals(value))return true;return false;}
+    static String tenGod(String day, String other) { return tenGod(stemIndex(day), stemIndex(other)); }
     public static String tenGod(int day,int other){int relation=relation(ELEMENT[day],ELEMENT[other]);boolean same=YANG[day]==YANG[other];if(relation==0)return same?"比肩":"劫财";if(relation==1)return same?"食神":"伤官";if(relation==2)return same?"偏财":"正财";if(relation==3)return same?"七杀":"正官";return same?"偏印":"正印";}
     private static int relation(String me,String other){String order="木火土金水";int a=order.indexOf(me),b=order.indexOf(other);if(a==b)return 0;if((a+1)%5==b)return 1;if((a+2)%5==b)return 2;if((b+2)%5==a)return 3;return 4;}
     private static String valid(String value){if(value==null||value.length()!=2)throw new IllegalArgumentException("四柱格式不正确");String[] cycle=cycle();for(String x:cycle)if(x.equals(value))return value;throw new IllegalArgumentException("干支组合不在六十甲子中");}

@@ -212,20 +212,43 @@ public final class NotebookActivity extends Activity {
         }));
     }
 
-    private int[] dayanValues(String info) {
+    static int[] dayanValues(String info) {
         if (info == null) return null;
         int[] values = new int[6];
+        String[] names = {"初爻", "二爻", "三爻", "四爻", "五爻", "上爻"};
         for (int i = 0; i < 6; i++) {
-            String marker = "第" + (i + 1) + "爻：";
-            int at = info.indexOf(marker);
-            if (at < 0) return null;
-            at += marker.length();
-            if (at >= info.length()) return null;
-            char value = info.charAt(at);
-            if (value < '6' || value > '9') return null;
-            values[i] = value - '0';
+            String pattern = "(?m)^(?:" + names[i] + "|第" + (i + 1) + "爻)\\s*[：:]\\s*([6-9])(?:[（(\\s]|$)";
+            java.util.regex.Matcher match = java.util.regex.Pattern.compile(pattern).matcher(info);
+            if (!match.find()) return null;
+            values[i] = match.group(1).charAt(0) - '0';
+            if (match.find()) return null; // conflicting or repeated saved values are not guessed
         }
         return values;
+    }
+
+    static String movingSummary(NotebookRecord record) {
+        if (record.method != null && record.method.startsWith("大衍")) {
+            int[] values = dayanValues(record.info);
+            if (values == null) return "动爻数据不完整";
+            String[] names = {"初爻", "二爻", "三爻", "四爻", "五爻", "上爻"};
+            StringBuilder out = new StringBuilder();
+            for (int i=0; i<6; i++) if (values[i]==6 || values[i]==9) {
+                if (out.length()>0) out.append("、"); out.append(names[i]);
+            }
+            return out.length()==0 ? "无动爻" : out + "动";
+        }
+        if (record.method != null && record.method.startsWith("六爻")) {
+            if (record.info == null) return "动爻数据不完整";
+            String[] names = {"初爻", "二爻", "三爻", "四爻", "五爻", "上爻"};
+            StringBuilder out = new StringBuilder();
+            for (String name : names) {
+                java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?m)^"+name+" [^\\n\\r]*").matcher(record.info);
+                if (!m.find()) return "动爻数据不完整";
+                if (m.group().contains(" ○")) { if (out.length()>0) out.append("、"); out.append(name); }
+            }
+            return out.length()==0 ? "无动爻" : out + "动";
+        }
+        return "第 " + record.moving + " 爻动";
     }
 
     private void refreshAiPanel() {
@@ -238,7 +261,7 @@ public final class NotebookActivity extends Activity {
 
     private void edit() {
         mode = "edit"; page("编辑卦例", "先记分析，后记观察；取数和起卦时间保留");
-        LinearLayout base = card("这次起卦", hexName(current) + " · 第 " + current.moving + " 爻动\n" + current.method + " · " + date(current.createdAt));
+        LinearLayout base = card("这次起卦", hexName(current) + " · " + movingSummary(current) + "\n" + current.method + " · " + date(current.createdAt));
         title = input(base, "标题", current.title, false, 1);
         question = input(content, "所问事项", current.question, true, 3);
         if (store.isQuestionFixed(current.id)) {

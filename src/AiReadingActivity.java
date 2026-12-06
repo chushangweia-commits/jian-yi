@@ -105,13 +105,13 @@ public final class AiReadingActivity extends Activity {
         content.addView(head);
         final boolean mismatch=questionMismatch();
         if(mismatch){LinearLayout warning=card("这次对话对应旧问题");warning.addView(text("当前卦例的问题与本次对话的原问题不同。旧对话完整保留，可查看；如需解答当前问题，请新建对话。",14,true));warning.addView(button("为当前问题新建对话",true,new View.OnClickListener(){public void onClick(View v){newSession();}}));content.addView(warning);}
-        if(session.history.length()==0){LinearLayout intro=card("先说清楚，你想问什么");intro.addView(text("写明事项和想了解的范围，例如：这周推进合作，怎样安排更稳妥？",16,false));if(AiReadingContext.charCount(session.subject)>500)intro.addView(text("原卦例问题超过500字，原文已保留。请自行概括本次发给 AI 的问题，应用不会自动截断。",14,true));intro.addView(text("点击发送后，问题、当前卦象、精选资料及本次问答将发给 DeepSeek，按你的 API 账号计费。其他笔记不发送。若回答不符合格式，应用最多自动重试一次，可能产生额外费用。",13,false));intro.addView(button("试填：学习安排",false,new View.OnClickListener(){public void onClick(View v){input.setText("我想七天内完成三节梅花易数入门课，怎样安排更稳妥？");input.requestFocus();}}));content.addView(intro);}else{
+        if(session.history.length()==0){LinearLayout intro=card("先说清楚，你想问什么");intro.addView(text("写明事项和想了解的范围，例如：这周推进合作，怎样安排更稳妥？",16,false));if(AiReadingContext.charCount(session.subject)>500)intro.addView(text("原卦例问题超过500字，原文已保留。请自行概括本次发给 AI 的问题，应用不会自动截断。",14,true));intro.addView(text("点击发送后，问题、当前卦象、精选资料及本次问答将发给 DeepSeek，按你的 API 账号计费。其他笔记不发送。若回答不符合格式，应用最多自动重试一次，可能产生额外费用。",13,false));intro.addView(button("试填：学习安排",false,new View.OnClickListener(){public void onClick(View v){insertSuggestion("我想七天内完成三节梅花易数入门课，怎样安排更稳妥？");}}));content.addView(intro);}else{
             for(int i=0;i<session.history.length();i++){JSONObject message=session.history.optJSONObject(i);boolean user=i%2==0;LinearLayout bubble=card(user?"你问":"简易 · AI 解读");String body=message.optString("content","");bubble.addView(text(body,16,false));if(!user){bubble.addView(text(AiReadingContext.charCount(body)+" / "+answerLimit+" 字",12,false));bubble.addView(text(AiReadingContext.verificationText(this,facts,body),12,true));addCitationLinks(bubble);}content.addView(bubble);}
         }
-        if(session.history.length()>0&&session.history.length()<16)content.addView(button("追问：具体怎样做？",false,new View.OnClickListener(){public void onClick(View v){input.setText("能结合这个卦，说明我下一步具体怎样做吗？");input.requestFocus();}}));
+        if(session.history.length()>0&&session.history.length()<16)content.addView(button("追问：具体怎样做？",false,new View.OnClickListener(){public void onClick(View v){insertSuggestion("能结合这个卦，说明我下一步具体怎样做吗？");}}));
         status=text(AiSettings.hasKey(this)?(session.method.startsWith("大衍筮法:")?"回答依据大衍筮法与《周易》经文，不使用梅花体用。":"回答用于梅花易数研习，卦意仍需结合现实核实。"):"尚未配置 API Key，请先打开 API 设置。",13,false);content.addView(status);
         LinearLayout composer=column();composer.setPadding(dp(18),dp(10),dp(18),dp(12));composer.setBackgroundColor(JianYiUi.WHITE);
-        input=new EditText(this);JianYiUi.styleInput(input);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setMinLines(2);input.setMaxLines(4);input.setGravity(Gravity.TOP);input.setHint(session.history.length()==0?"输入所问事项（最多500字）":"继续追问这一个卦（最多500字）");input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});input.setText(session.draft);composer.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        input=new EditText(this);JianYiUi.styleInput(input);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setMinLines(2);input.setMaxLines(4);input.setGravity(Gravity.TOP);input.setHint(session.history.length()==0?"输入所问事项（最多500字）":"继续追问这一个卦（最多500字）");input.setFilters(new InputFilter[]{new UnicodeQuestionFilter()});input.setText(session.draft);composer.addView(input,new LinearLayout.LayoutParams(-1,-2));
         counter=text("",12,false);composer.addView(counter);input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){updateCount();}public void afterTextChanged(Editable e){}});updateCount();
         send=button("发送并解卦",true,new View.OnClickListener(){public void onClick(View v){if(busy)cancelRequest("本次请求已停止，输入保留。服务器可能已产生的用量仍按平台记录计费。");else send();}});composer.addView(send);frame.addView(composer,new LinearLayout.LayoutParams(-1,-2));
         if(mismatch){send.setEnabled(false);send.setText("请先为当前问题新建对话");}
@@ -132,8 +132,27 @@ public final class AiReadingActivity extends Activity {
         references.addView(button(dayan?"查看《周易》研习导读":"查看《周易》《说卦》《系辞》",false,new View.OnClickListener(){public void onClick(View v){MeihuaReferenceActivity.openTopic(AiReadingActivity.this,"P04");}}));
         if(!dayan)references.addView(button("查看《梅花易数》体用与分占",false,new View.OnClickListener(){public void onClick(View v){MeihuaReferenceActivity.openTopic(AiReadingActivity.this,"C04");}}));
     }
-    private void updateCount(){if(counter==null||input==null)return;int count=AiReadingContext.charCount(input.getText().toString());counter.setText(count+" / 500 字");counter.setTextColor(count>500?0xffa33c35:JianYiUi.MUTED);}
-    private void keepDraft(){if(session==null||!"chat".equals(mode)||input==null)return;String s=input.getText().toString();if(AiReadingContext.charCount(s)<=500){session.draft=s;try{store.save(session);}catch(Exception ignored){}}}
+    /** Questions and saved drafts share the same 500-code-point limit, including emoji. */
+    static final class UnicodeQuestionFilter implements InputFilter {
+        public CharSequence filter(CharSequence source,int start,int end,android.text.Spanned dest,int dstart,int dend){
+            int used=Character.codePointCount(dest,0,dest.length())-Character.codePointCount(dest,dstart,dend);
+            int remaining=Math.max(0,500-used), incoming=Character.codePointCount(source,start,end);
+            if(incoming<=remaining)return null;
+            if(remaining==0)return "";
+            int limit=Character.offsetByCodePoints(source,start,remaining);
+            return source.subSequence(start,Math.min(limit,end));
+        }
+    }
+    private void insertSuggestion(final String suggestion){
+        if(input.getText().toString().trim().isEmpty()){input.setText(suggestion);input.requestFocus();return;}
+        JianYiUi.dialogBuilder(this).setTitle("替换当前草稿？")
+            .setMessage("输入框已有内容，使用示例会替换当前草稿。")
+            .setNegativeButton("保留草稿",null).setPositiveButton("替换",new android.content.DialogInterface.OnClickListener(){
+                public void onClick(android.content.DialogInterface dialog,int which){input.setText(suggestion);input.requestFocus();}
+            }).show();
+    }
+    private void updateCount(){if(counter==null||input==null)return;int count=AiReadingContext.charCount(input.getText().toString());counter.setText(count+" / 500 字"+(count>=500?" · 已达上限":""));counter.setTextColor(count>500?0xffa33c35:JianYiUi.MUTED);}
+    private void keepDraft(){if(session==null||!"chat".equals(mode)||input==null)return;String s=input.getText().toString();session.draft=s;try{store.save(session);}catch(Exception ignored){}}
     private void send(){
         if(session==null||busy)return;if(session.history.length()>=16){status.setText("本次已完成8轮，请新建对话。");return;}final String question=input.getText().toString().trim();
         if(question.length()==0||AiReadingContext.charCount(question)>500){status.setText("请填写1至500字的问题。");return;}

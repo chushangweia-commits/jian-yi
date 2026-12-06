@@ -51,12 +51,16 @@ import java.util.ArrayList;
 
 /** Small native design primitives for 简易. No assets, network or additional permissions. */
 public final class JianYiUi {
-    public static final int PAPER = 0xfff7f2e8;
-    public static final int INK = 0xff302a25;
-    public static final int ACCENT = 0xff984e40;
+    public static final int PAPER = 0xfffaf5eb;
+    public static final int PAPER_LINE = 0xffd9cab6;
+    public static final int SEAL = 0xff93382e;
+    public static final int BOOK_INK = 0xff252820;
+    public static final int BOOK_MUTED = 0xff625b50;
+    public static final int INK = BOOK_INK;
+    public static final int ACCENT = SEAL;
     public static final int GOLD = 0xffa88a5b;
-    public static final int MUTED = 0xff716154;
-    public static final int LINE = 0xffe4d8c6;
+    public static final int MUTED = BOOK_MUTED;
+    public static final int LINE = PAPER_LINE;
     public static final int WHITE = 0xffffffff;
     public static final int SOFT = 0xfff1e9dc;
     public static final int SCENE_HOME = 1;
@@ -73,7 +77,7 @@ public final class JianYiUi {
     public static void applySystemBars(Activity activity) {
         if (Build.VERSION.SDK_INT >= 21) {
             activity.getWindow().setStatusBarColor(PAPER);
-            activity.getWindow().setNavigationBarColor(WHITE);
+            activity.getWindow().setNavigationBarColor(PAPER);
         }
         int appearance = 0;
         if (Build.VERSION.SDK_INT >= 23) appearance |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -154,17 +158,15 @@ public final class JianYiUi {
         button.setMinimumHeight(dp(context, 48));
         button.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
         button.setTextColor(new ColorStateList(new int[][] {DISABLED, DEFAULT},
-            new int[] {0xff87918a, primary ? WHITE : INK}));
+            new int[] {BOOK_MUTED, primary ? WHITE : SEAL}));
         StateListDrawable states = new StateListDrawable();
-        states.addState(DISABLED, rounded(context, 0xffe7eae3, LINE, 15f));
-        states.addState(PRESSED, rounded(context, primary ? 0xff493c34 : 0xffefe3d4,
-            primary ? 0 : LINE, 15f));
-        states.addState(DEFAULT, rounded(context, primary ? INK : WHITE,
-            primary ? 0 : LINE, 15f));
+        states.addState(DISABLED, rounded(context, SOFT, LINE, 5f));
+        states.addState(PRESSED, rounded(context, primary ? 0xff772921 : 0xffefe3d4, SEAL, 5f));
+        states.addState(DEFAULT, rounded(context, primary ? SEAL : PAPER, SEAL, 5f));
         if (Build.VERSION.SDK_INT >= 21) {
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(
                 primary ? 0x30ffffff : 0x22984e40), states,
-                rounded(context, WHITE, 0, 15f)));
+                rounded(context, WHITE, 0, 5f)));
             button.setElevation(0f);
             button.setStateListAnimator(null);
         } else {
@@ -177,8 +179,8 @@ public final class JianYiUi {
         Context context = input.getContext();
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused},
-            rounded(context, WHITE, ACCENT, 12f));
-        states.addState(DEFAULT, rounded(context, WHITE, LINE, 12f));
+            rounded(context, 0xfffdfaf3, ACCENT, 5f));
+        states.addState(DEFAULT, rounded(context, 0xfffdfaf3, 0xffb9a891, 5f));
         input.setBackground(states);
         input.setTextColor(INK);
         input.setHintTextColor(MUTED);
@@ -190,15 +192,17 @@ public final class JianYiUi {
     }
 
     public static GradientDrawable cardBackground(Context context) {
-        return rounded(context, 0xfafdfaf4, LINE, 16f);
+        return rounded(context, 0xfffdf9f0, LINE, 5f);
     }
 
     /** Original low-contrast artwork, center-cropped and washed for reliable text contrast. */
     public static void applyScenic(View view,int scene) {
-        String name=scene==SCENE_READING?"scene_reading":scene==SCENE_DIVINATION?"scene_divination":scene==SCENE_BAZI?"scene_bazi":"scene_home";
-        int resource=view.getResources().getIdentifier(name,"drawable",view.getContext().getPackageName());
-        int wash=scene==SCENE_DIVINATION?0xc4f7f2e8:scene==SCENE_READING?0xaff7f2e8:scene==SCENE_BAZI?0xbdf7f2e8:0xaaf7f2e8;
-        view.setBackground(new ScenicDrawable(view.getContext(),resource,wash));
+        if (scene != SCENE_HOME) {
+            view.setBackgroundColor(PAPER);
+            return;
+        }
+        int resource = view.getResources().getIdentifier("scene_home", "drawable", view.getContext().getPackageName());
+        view.setBackground(new ScenicDrawable(view.getContext(), resource, 0x36faf5eb));
     }
 
     /** Subtle physical feedback for touch without changing click or accessibility behavior. */
@@ -217,7 +221,7 @@ public final class JianYiUi {
     private static final class ScenicDrawable extends Drawable {
         private final Bitmap bitmap;private final Paint image=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);private final Paint wash=new Paint();
         ScenicDrawable(Context context,int resource,int washColor){bitmap=BitmapFactory.decodeResource(context.getResources(),resource);wash.setColor(washColor);}
-        @Override public void draw(Canvas canvas){Rect b=getBounds();if(bitmap==null||b.width()<=0||b.height()<=0){canvas.drawColor(PAPER);return;}float scale=Math.max(b.width()/(float)bitmap.getWidth(),b.height()/(float)bitmap.getHeight());float w=bitmap.getWidth()*scale,h=bitmap.getHeight()*scale;RectF dst=new RectF(b.centerX()-w/2f,b.centerY()-h/2f,b.centerX()+w/2f,b.centerY()+h/2f);int save=canvas.save();canvas.clipRect(b);canvas.drawBitmap(bitmap,null,dst,image);canvas.drawRect(b,wash);canvas.restoreToCount(save);}
+        @Override public void draw(Canvas canvas){Rect b=getBounds();if(bitmap==null||b.width()<=0||b.height()<=0){canvas.drawColor(PAPER);return;}float scale=Math.max(b.width()/(float)bitmap.getWidth(),b.height()/(float)bitmap.getHeight());float w=bitmap.getWidth()*scale,h=bitmap.getHeight()*scale;RectF dst=new RectF(b.centerX()-w/2f,b.top,b.centerX()+w/2f,b.top+h);int save=canvas.save();canvas.clipRect(b);canvas.drawBitmap(bitmap,null,dst,image);canvas.drawRect(b,wash);canvas.restoreToCount(save);}
         @Override public void setAlpha(int alpha){image.setAlpha(alpha);invalidateSelf();}
         @Override public void setColorFilter(ColorFilter filter){image.setColorFilter(filter);invalidateSelf();}
         @Override public int getOpacity(){return PixelFormat.OPAQUE;}
@@ -487,6 +491,8 @@ public final class JianYiUi {
         private static final String[] RING_LINES = {
             "121", "222", "211", "111", "212", "122", "221", "112"
         };
+        private static final String[] RING_NAMES = {"离", "坤", "兑", "乾", "坎", "艮", "震", "巽"};
+        private final boolean labeled;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF oval = new RectF();
         private final Rect visibleBounds = new Rect();
@@ -507,7 +513,12 @@ public final class JianYiUi {
         private long lastFrameMillis;
 
         public TaijiView(Context context) {
+            this(context, false);
+        }
+
+        public TaijiView(Context context, boolean labeled) {
             super(context);
+            this.labeled = labeled;
             setContentDescription("后天八卦方位固定，中央太极缓慢转动；南上北下");
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             setFocusable(false);
@@ -614,10 +625,15 @@ public final class JianYiUi {
             paint.setColor(INK);
             for (int symbol = 0; symbol < RING_LINES.length; symbol++) {
                 canvas.save();
-                canvas.rotate(symbol * 45f);
+                if (labeled) {
+                    double angle = symbol * Math.PI / 4;
+                    canvas.translate(34f * (float)Math.sin(angle), -34f * (float)Math.cos(angle));
+                } else {
+                    canvas.rotate(symbol * 45f);
+                }
                 String lines = RING_LINES[symbol];
                 for (int line = 0; line < 3; line++) {
-                    float top = -39f + line * 3.5f;
+                    float top = (labeled ? -6.5f : -39f) + line * 3.5f;
                     if (lines.charAt(line) == '1') {
                         canvas.drawRect(-6.5f, top, 6.5f, top + 1.7f, paint);
                     } else {
@@ -625,13 +641,19 @@ public final class JianYiUi {
                         canvas.drawRect(1.8f, top, 6.5f, top + 1.7f, paint);
                     }
                 }
+                if (labeled) {
+                    paint.setTypeface(Typeface.create("serif", Typeface.BOLD));
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    paint.setTextSize(6.4f);
+                    canvas.drawText(RING_NAMES[symbol], 0f, 8.7f, paint);
+                }
                 canvas.restore();
             }
             canvas.restore();
             canvas.save();
             // Only the central taiji rotates; the outer ring and eight trigrams stay still.
             canvas.rotate(turn);
-            float radius = 22f;
+            float radius = labeled ? 16f : 22f;
             oval.set(-radius, -radius, radius, radius);
             paint.setColor(INK);
             canvas.drawCircle(0f, 0f, radius, paint);

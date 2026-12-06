@@ -4,9 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Local allow-list for AI reading output.  It does not decide whether a reading is
- * correct; it prevents a response from silently changing divination systems and
- * requires the evidence labels that the UI can link back to local material.
+ * Checks selected keywords, labels and length in AI output. Passing these checks
+ * does not establish the answer's factual accuracy, provenance or consistency.
  */
 public final class AiAnswerPolicy {
     public static final Policy GENERIC = new Policy(
@@ -41,7 +40,7 @@ public final class AiAnswerPolicy {
         return new Policy(
             "bazi", "八字研习 · 子平月令格局",
             BAZI.forbidden,
-            new String[][] {{"先说结论："},{"为什么这样说："},{"你可以怎么做："},{"[本机排盘]"}},
+            new String[][] {{"[本机排盘]"}},
             BAZI.evidenceLabels);
     }
 
@@ -49,6 +48,16 @@ public final class AiAnswerPolicy {
         return new Policy("bazi_followup","八字研习 · 子平月令格局",BAZI.forbidden,
             new String[][] {{"[子平真诠·月令]","[本机排盘]"}},BAZI.evidenceLabels);
     }
+    static Policy baziReading(BaziReading reading, boolean followup) {
+        Policy format = followup ? baziFollowup() : BAZI;
+        return new Policy(format.id, format.displayName, format.forbidden, format.requiredGroups, format.evidenceLabels) {
+            @Override public String issue(String answer) {
+                String issue = super.issue(answer);
+                return issue.isEmpty() ? reading.issue(answer) : issue;
+            }
+        };
+    }
+
     private AiAnswerPolicy() { }
 
     public static Policy meihua(String exactRelation) {
@@ -87,7 +96,7 @@ public final class AiAnswerPolicy {
                 : new String[] {"[周易·本卦卦辞]", "[周易·全部实际动爻]", "[周易·变卦卦辞]"});
     }
 
-    public static final class Policy {
+    public static class Policy {
         public final String id;
         public final String displayName;
         private final String[] forbidden;
@@ -146,8 +155,8 @@ public final class AiAnswerPolicy {
             if ("bazi".equals(id)) {
                 return "上一条回答未通过本机的格式检查（" + issue + "）。请只依据本轮提供的固定四柱与参考资料重写一次："
                     + "不得改变年、月、日、时四柱，不得混入梅花、六爻或大衍术语；只作子平月令格局的学习分析；"
-                    + "依次使用“先说结论：”“为什么这样说：”“你可以怎么做：”三个小标题，用日常语言回答具体问题并引用本盘事实。只有真正需要时才补充需要确认的事项，不得把已选择的时间口径说成缺失；"
-                    + "不要输出内部字段名、复述规则或堆叠术语。若本机提供起运与大运，应按所问使用这些资料；没有时解释真实缺项，不自行推算。流年及大运与原局的完整关系未由本机核定，不得说已核定。以350至650字为宜，含标点不超过1000个Unicode字符。末尾写[本机排盘]，仅确实使用所附规则时加[子平真诠·月令]。只输出重写后的用户答复。";
+                    + "先回答具体问题，再用日常语言解释相关本盘事实和适用的建议，按问题自然组织，不强制固定小标题。只有真正需要时才补充需要确认的事项，不得把已选择的时间口径说成缺失；"
+                    + "不要输出内部字段名、复述规则或堆叠术语。若本机提供起运与大运，应按所问使用这些资料；没有时解释真实缺项，不自行推算。流年及大运与原局的完整关系未由本机核定，不得说已核定。简单事实用一至三句，含标点不超过1000个Unicode字符。末尾写[本机排盘]，仅确实使用所附规则时加[子平真诠·月令]。只输出重写后的用户答复。";
             }
             if ("bazi_followup".equals(id)) return "上一条追问回答未通过格式检查（"+issue+"）。沿用本轮固定命盘和实际提供的资料，直接回答追问；本机有大运时才使用，没有时说明真实原因，不自行推算。不要输出内部字段名，不强迫重复首答或索要真太阳时。最多1000字，末尾附本次实际使用的[本机排盘]或[子平真诠·月令]。";
             return "上一条回答未通过本机的“" + displayName + "”核验（" + issue + "）。请只依据最初提供的可信排盘和资料重写一次："

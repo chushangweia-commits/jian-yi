@@ -18,12 +18,15 @@
 *.aab
 *.apks
 *.jar
+!/deps/lunar-1.7.7.jar
+!/deps/json-20240303.jar
 *.dex
 
 # Signing material and local credentials
 *.jks
 *.keystore
 *.p12
+*.pass
 *.pem
 *.key
 .env
@@ -42,7 +45,6 @@ __pycache__/
 *.py[cod]
 
 # Local verification outputs and historical UI captures
-/*Check.java
 /bazi.xml
 /entry*.xml
 /mode.xml

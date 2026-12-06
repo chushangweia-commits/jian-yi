@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,8 +47,8 @@ import java.util.concurrent.Executors;
 /** Local searchable reference, with native reading cards and inert source metadata. */
 public final class MeihuaReferenceActivity extends Activity {
     private static final int READING_PAPER = 0xfffffdf8;
-    private static final int READING_LINE = 0xffd7d0c1;
-    private static final int VERMILION = 0xffa74436;
+    private static final int READING_LINE = JianYiUi.PAPER_LINE;
+    private static final int VERMILION = JianYiUi.SEAL;
     public static final String EXTRA_QUERY = "query";
     public static final String EXTRA_TOPIC_ID = "topic_id";
     public static final String EXTRA_FULLTEXT_ID = "fulltext_id";
@@ -1147,21 +1148,24 @@ public final class MeihuaReferenceActivity extends Activity {
     }
 
     private boolean addWorkedCaseLink(LinearLayout parent, String bookId, int index, String sectionTitle) {
+        if (!bookId.startsWith("MEIHUA_")) return false;
+        boolean found = false;
         try {
             JSONArray cases = readJsonAsset("appdata/meihua-learning.json", 1024 * 1024).getJSONArray("cases");
             for (int i = 0; i < cases.length(); i++) {
                 JSONObject worked = cases.getJSONObject(i);
-                if (!worked.optBoolean("featured") || !bookId.equals(worked.optString("original_book_id"))
+                if (!bookId.equals(worked.optString("original_book_id"))
                     || index != worked.optInt("original_section_index", -1)
                     || !sectionTitle.equals(worked.optString("original_section_title"))) continue;
                 final String caseId = worked.getString("id");
-                addButton(parent, "图解古例 · 看本互变与分步讲解", true, new View.OnClickListener() {
+                String label = (worked.has("computed") ? "卦图与拆解 · " : "读例 · ") + worked.getString("title");
+                addButton(parent, label, false, new View.OnClickListener() {
                     @Override public void onClick(View view) { savePosition(); LearningActivity.openCaseFromOriginal(MeihuaReferenceActivity.this, caseId); }
                 });
-                return true;
+                found = true;
             }
         } catch (Exception ignored) { }
-        return false;
+        return found;
     }
 
     private void addLinkedLessons(LinearLayout parent, String bookId, int index, String title) {
@@ -1363,13 +1367,16 @@ public final class MeihuaReferenceActivity extends Activity {
         readerBodies.clear(); readerClassics.clear();
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        JianYiUi.applyScenic(scroll,JianYiUi.SCENE_READING);
+        scroll.setBackgroundColor(JianYiUi.PAPER);
         scroll.setFitsSystemWindows(true);
         content = column();
         content.setPadding(dp(18), dp(10), dp(18), dp(24));
         content.setFocusableInTouchMode(true);
         content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-        content.addView(JianYiUi.hero(this, title, subtitle));
+        TextView pageTitle = heading(title, 34);
+        if (Build.VERSION.SDK_INT >= 28) pageTitle.setAccessibilityHeading(true);
+        content.addView(pageTitle);
+        content.addView(caption(subtitle));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
         JianYiUi.applySystemBars(this);
@@ -1382,7 +1389,7 @@ public final class MeihuaReferenceActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
-        JianYiUi.applyScenic(scroll,JianYiUi.SCENE_READING);
+        scroll.setBackgroundColor(JianYiUi.PAPER);
         scroll.setFitsSystemWindows(true);
         content = column();
         content.setPadding(dp(22), dp(20), dp(22), dp(34));
@@ -1553,7 +1560,7 @@ public final class MeihuaReferenceActivity extends Activity {
         View visual;
         if ("hetu".equals(diagram)) visual = new KnowledgeMotifView(this, "Hetu");
         else if ("luoshu".equals(diagram)) visual = new KnowledgeMotifView(this, "Luoshu");
-        else if ("wuxing".equals(diagram)) visual = new FivePhaseRelationView(this);
+        else if ("wuxing".equals(diagram)) visual = FivePhaseRelationView.interactive(this);
         else if ("bagua_mnemonic".equals(diagram)) visual = new TrigramMnemonicView(this);
         else if ("bagua_xiantian".equals(diagram)) visual = new KnowledgeDiagramView(this, "bagua_compass", "xiantian");
         else if ("bagua_houtian".equals(diagram)) visual = new KnowledgeDiagramView(this, "bagua_compass", "houtian");
