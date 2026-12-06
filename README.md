@@ -4,6 +4,8 @@
 
 **当前版本为 2.3.14「朱批经页版」，支持 Android 7.0（API 24）及以上。** [本版更新说明](docs/简易-2.3.14-更新说明.md) · [English](#english)
 
+**[直接下载 Android 安装包（APK）](https://github.com/chushangweia-commits/jian-yi/releases/download/v2.3.14/jianyi-2.3.14.apk)** · [发布说明与校验信息](https://github.com/chushangweia-commits/jian-yi/releases/tag/v2.3.14)
+
 ![简易 2.3.14 的首页、起卦、五行相克、六十四卦和八字大运五个界面](docs/简易-2.3.14-界面预览.png)
 
 ## 可以用来学什么
@@ -52,4 +54,6 @@ python3 build.py
 
 The app includes 21 Plum Blossom Numerology lessons, worked examples, a nine-unit Six Lines course, a step-by-step yarrow-stalk simulation, and a Four Pillars chart with a luck-cycle timeline. Keep your workings and later observations together in a local notebook. Reading, calculations and notes work offline. Optional DeepSeek questions use a personal API key and send the question and relevant chart context to the provider.
 
-Version 2.3.14 supports Android 7.0 and later. To run the eight JVM checks and build an unsigned APK, use the commands above with JDK 21 and Android SDK Platform 35. The source is available under the project's non-commercial learning license. Bundled texts and libraries retain their respective terms. [Project license](LICENSE-NONCOMMERCIAL.md)
+Version 2.3.14 supports Android 7.0 and later. [Download the signed Android APK](https://github.com/chushangweia-commits/jian-yi/releases/download/v2.3.14/jianyi-2.3.14.apk).
+
+To run the eight JVM checks and build an unsigned APK, use the commands above with JDK 21 and Android SDK Platform 35. The source is available under the project's non-commercial learning license. Bundled texts and libraries retain their respective terms. [Project license](LICENSE-NONCOMMERCIAL.md)
