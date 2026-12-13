@@ -25,6 +25,7 @@ import org.json.JSONObject;
 
 /** Independent yarrow-stalk method: 49 stalks, three changes per line, six lines bottom-up. */
 public final class DayanActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private final SecureRandom random=new SecureRandom(); private final Handler handler=new Handler();
     private final int[] values=new int[6]; private final ArrayList<String> log=new ArrayList<String>();
     private int lineIndex,changeIndex,remaining=49; private boolean busy,auto,skipping,destroyed;
@@ -56,6 +57,8 @@ public final class DayanActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putIntArray("dayan_values",values.clone());out.putInt("dayan_line",lineIndex);out.putInt("dayan_change",changeIndex);out.putInt("dayan_remaining",remaining);out.putStringArrayList("dayan_log",new ArrayList<String>(log));out.putString("dayan_question",question.getText().toString());out.putString("dayan_note",savedRecordId);super.onSaveInstanceState(out);}
     @Override protected void onDestroy(){destroyed=true;auto=false;handler.removeCallbacksAndMessages(null);if(visual!=null)visual.cancelAnimation();super.onDestroy();}
+    private YaoViews.Ledger ledger;
+    private LinearLayout teaching;
     private void build() {
         LinearLayout root = StudyModules.castingPage(this, "大衍筮法", "四十九策，三变成一爻，十八变成一卦。",
             "返回起卦中心", view -> finish());
@@ -69,9 +72,7 @@ public final class DayanActivity extends Activity {
         ask.addView(text("最多 500 字", 13, JianYiUi.BOOK_MUTED));
         root.addView(ask);
 
-        LinearLayout teaching = card();
-        teaching.addView(title("从四十九策开始"));
-        teaching.addView(text("大衍之数五十，其用四十有九。", 17, JianYiUi.SEAL));
+        teaching = card();
         progress = text("准备开始，初爻第 1 / 3 变", 14, JianYiUi.BOOK_MUTED);
         teaching.addView(progress);
         LinearLayout controls = new LinearLayout(this);
@@ -84,6 +85,9 @@ public final class DayanActivity extends Activity {
         teaching.addView(controls);
         skipButton = button("跳过动画，完成排盘", false, view -> skipAnimation());
         teaching.addView(skipButton);
+        ledger = new YaoViews.Ledger(this,false);
+        ledger.sync(values,lineIndex-1,null);
+        XiangViews.add(teaching,ledger,6);
         visual = new StalkView(this);
         teaching.addView(visual, new LinearLayout.LayoutParams(-1, dp(252)));
         narration = text("依次观察分二、挂一、揲四、归奇。六爻由下至上。",
@@ -126,7 +130,7 @@ public final class DayanActivity extends Activity {
     private boolean animationEnabled(){return getSharedPreferences("guest_visual_settings_v1",MODE_PRIVATE).getBoolean("animations_enabled",true)&&(android.os.Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled());}
     private void restoreProgress(Bundle state){question.setText(state.getString("dayan_question",""));if(!log.isEmpty()){question.setEnabled(false);narration.setText("已恢复上次进度，可继续起卦。\n"+log.get(log.size()-1));}refreshLines();if(lineIndex>=6){finishHexagram();return;}progress.setText("已完成 "+lineIndex+" 爻 · 当前第 "+(changeIndex+1)+" / 3 变");auto=false;busy=false;next.setEnabled(true);autoButton.setText("继续自动演示");}
     private void performChange(){if(busy||lineIndex>=6||!requireQuestion())return;if(lineIndex==0&&changeIndex==0)beginCasting();busy=true;next.setEnabled(false);int before=remaining,left=1+random.nextInt(before-2),right=before-left;int rightAfter=right-1;int lr=left%4==0?4:left%4,rr=rightAfter%4==0?4:rightAfter%4,removed=1+lr+rr,newRemaining=before-removed;changeIndex++;String detail="第"+(lineIndex+1)+"爻 · 第"+changeIndex+"变："+before+"策分为"+left+"与"+right+"；右取一策，左右揲四余"+lr+"、"+rr+"；归奇"+removed+"策，余"+newRemaining+"策。";narration.setText("分二 → 挂一 → 揲四 → 归奇\n"+detail);log.add(detail);progress.setText("第 "+(lineIndex+1)+" 爻 · 第 "+changeIndex+" / 3 变");remaining=newRemaining;if(changeIndex==3){values[lineIndex]=remaining/4;lineIndex++;changeIndex=0;remaining=49;refreshLines();}
-        final Runnable complete=new Runnable(){public void run(){if(destroyed)return;busy=false;next.setEnabled(lineIndex<6&&!auto&&!skipping);if(lineIndex>=6){auto=false;skipping=false;autoButton.setEnabled(false);skipButton.setEnabled(false);finishHexagram();}else if(skipping)performChange();else if(auto){if(animationEnabled())handler.postDelayed(new Runnable(){public void run(){if(auto)performChange();}},650);else performChange();}else next.setEnabled(true);}};
+        final Runnable complete=new Runnable(){public void run(){if(destroyed)return;if(changeIndex==0 && (!skipping||lineIndex==6))ledger.sync(values,lineIndex-1,null);busy=false;next.setEnabled(lineIndex<6&&!auto&&!skipping);if(lineIndex>=6){auto=false;skipping=false;autoButton.setEnabled(false);skipButton.setEnabled(false);finishHexagram();}else if(skipping)performChange();else if(auto){if(animationEnabled())handler.postDelayed(new Runnable(){public void run(){if(auto)performChange();}},650);else performChange();}else next.setEnabled(true);}};
         if(skipping||!animationEnabled()){complete.run();return;}visual.animateState(before,left,right,lr,rr,removed,newRemaining,complete);
     }
     private void beginCasting() {
@@ -135,6 +139,7 @@ public final class DayanActivity extends Activity {
         if (keyboard != null) keyboard.hideSoftInputFromWindow(question.getWindowToken(), 0);
         question.clearFocus();
         question.setEnabled(false);
+        scroll.post(()->scroll.scrollTo(0,teaching.getTop()));
     }
 
     private void refreshLines(){while(lines.getChildCount()>1)lines.removeViewAt(1);String[] names={"初爻","二爻","三爻","四爻","五爻","上爻"};for(int i=5;i>=0;i--){if(i>=lineIndex){lines.addView(text(names[i]+"　待定",16,JianYiUi.MUTED));continue;}int v=values[i];boolean yang=v==7||v==9;String shape=yang?"━━━━━━":"━━　━━";String kind=v==6?"老阴 · 动":v==7?"少阳 · 静":v==8?"少阴 · 静":"老阳 · 动";lines.addView(text(names[i]+"　"+shape+"　"+kind+"（"+v+"）",16,(v==6||v==9)?JianYiUi.ACCENT:JianYiUi.INK));}}
@@ -156,6 +161,8 @@ public final class DayanActivity extends Activity {
         if (movingCount > 0) addResultHex(chart, "变卦", changedName, changedBits);
         done.addView(chart);
         done.addView(text("实际动爻　"+movingText(),17,movingCount==0?JianYiUi.BOOK_MUTED:JianYiUi.SEAL));
+        XiangViews.describe(this,done,baseCode);
+        if (movingCount > 0) XiangViews.describe(this,done,changedCode);
         done.addView(title("核心经文"));
         done.addView(text(coreReading(baseClassic,changedClassic,movingCount),16,JianYiUi.INK));result.addView(done);
         NotebookRecord saved=null;
@@ -168,7 +175,7 @@ public final class DayanActivity extends Activity {
             }));
         }
         result.addView(button("离线卦解",true,new View.OnClickListener(){public void onClick(View v){showOfflineReading(questionText,baseClassic,changedClassic);}}));
-        if(savedNote!=null)result.addView(button("AI 解卦（需联网）",false,new View.OnClickListener(){public void onClick(View v){AiReadingActivity.launch(DayanActivity.this,upper,lower,moving,AiReadingContext.dayanMethod(values),AiReadingStore.notebookReference(savedNote.id),questionText);}}));
+        if(savedNote!=null)result.addView(button(JianYiUi.aiLabel(this,"AI 解卦（需联网）"),false,new View.OnClickListener(){public void onClick(View v){AiReadingActivity.launch(DayanActivity.this,upper,lower,moving,AiReadingContext.dayanMethod(values),AiReadingStore.notebookReference(savedNote.id),questionText);}}));
         result.addView(button("查看详细依据",false,new View.OnClickListener(){public void onClick(View v){showDetailedBasis(baseName,changedName,details);}}));
         if(savedNote!=null)result.addView(button("查看卦例",false,new View.OnClickListener(){public void onClick(View v){NotebookActivity.open(DayanActivity.this,savedNote.id);}}));
         Toast.makeText(this,savedNote==null?"成卦完成，保存失败":"已自动保存至卦例本",Toast.LENGTH_SHORT).show();

@@ -177,6 +177,23 @@ final class OfflineSearchIndex {
         return result.toString().toLowerCase(Locale.ROOT);
     }
 
+    static String[] catalogTerms(String query) {
+        String value = java.text.Normalizer.normalize(query, java.text.Normalizer.Form.NFKC);
+        value = value.replaceAll("(?:第\\s*)?([0-9]+)\\s*卦", "$1");
+        return terms(value);
+    }
+
+    static boolean matchesHexagram(int ordinal, String names, String[] query) {
+        for (String term : query) {
+            if (term.matches("[0-9]+")) {
+                if (!Integer.toString(ordinal).equals(term.replaceFirst("^0+(?=[0-9])", ""))) return false;
+            } else if (!names.contains(term)) {
+                return false;
+            }
+        }
+        return query.length > 0;
+    }
+
     static String[] terms(String query) {
         String normalized = normalize(query).replace('　', ' ').trim();
         normalized = normalized.replace("渔樵问答", "渔樵问对");

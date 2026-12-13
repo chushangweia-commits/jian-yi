@@ -6,6 +6,7 @@ import android.os.Bundle;
 
 /** Minimal launcher for the standalone Android application. */
 public final class JianYiActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         JianYiUi.applySystemBars(this);

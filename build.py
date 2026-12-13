@@ -56,13 +56,14 @@ CLASSES.mkdir()
 DEX.mkdir()
 
 sources = sorted(SOURCE.glob("*.java"))
-if len(sources) != 42:
-    raise SystemExit(f"Expected 42 reviewed Java sources, found {len(sources)}")
+if len(sources) != 53:
+    raise SystemExit(f"Expected 53 reviewed Java sources, found {len(sources)}")
 for source in sources:
     text = source.read_text(encoding="utf-8")
     if not text.startswith("package " + OLD_NAMESPACE + ";"):
         raise SystemExit("Unexpected source namespace: " + str(source))
     text = text.replace("package " + OLD_NAMESPACE + ";", "package " + NEW_NAMESPACE + ";", 1)
+    text = text.replace("import static " + OLD_NAMESPACE + ".", "import static " + NEW_NAMESPACE + ".")
     text = text.replace('"guest_', '"jianyi_')
     (STAGED_SOURCE / source.name).write_text(text, encoding="utf-8")
 
@@ -81,7 +82,7 @@ if sorted(path.name for path in DEX.glob("classes*.dex")) != ["classes.dex"]:
 run([AAPT2, "compile", "--dir", ROOT / "res", "-o", COMPILED_RES])
 run([AAPT2, "link", "-o", BASE, "-I", ANDROID_JAR,
      "--manifest", ROOT / "AndroidManifest.xml", "--min-sdk-version", "24",
-     "--target-sdk-version", "35", "--version-code", "32", "--version-name", "2.3.14",
+     "--target-sdk-version", "35", "--version-code", "37", "--version-name", "2.7.0",
      "--auto-add-overlay", "-R", COMPILED_RES])
 
 with zipfile.ZipFile(BASE) as source, zipfile.ZipFile(UNSIGNED, "w") as output:
@@ -124,7 +125,7 @@ with zipfile.ZipFile(UNSIGNED) as apk:
     for marker in forbidden:
         if marker in dex_bytes:
             raise SystemExit("Forbidden DEX marker: " + marker.decode(errors="replace"))
-    for required in [b"app/jianyi/yixue/runtime", b"FoundationPracticeActivity", b"LiuYaoEngine",
+    for required in [b"app/jianyi/yixue/runtime", b"FoundationPracticeActivity", b"TrigramGalleryActivity", b"LiuYaoEngine",
                      b"jy.pv1.2026.gm.7f4d2a9c61e8"]:
         if required not in dex_bytes:
             raise SystemExit("Missing DEX marker: " + required.decode())
@@ -135,8 +136,8 @@ with zipfile.ZipFile(UNSIGNED) as apk:
 report = {
     "application_id": "app.jianyi.yixue",
     "runtime_namespace": NEW_NAMESPACE,
-    "version_code": 32,
-    "version_name": "2.3.14",
+    "version_code": 37,
+    "version_name": "2.7.0",
     "sources": len(sources),
     "provenance_marker": "jy.pv1.2026.gm.7f4d2a9c61e8",
     "unsigned_apk": str(UNSIGNED),

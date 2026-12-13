@@ -30,6 +30,7 @@ import java.util.Locale;
  * only reviewed local data; no original Activity, DEX, reflection or image is used.
  */
 public final class FoundationPracticeActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private static final String PREFS = "jianyi_foundation_practice_v1";
     private static final String[] TRACK_IDS = {"bagua", "wuxing", "ganzhi", "hexagrams"};
     private static final String[] TRACK_TITLES = {"八卦 · 名称卦数方位", "五行 · 生克关系", "天干地支 · 基础", "六十四卦 · 识图"};
@@ -151,7 +152,7 @@ public final class FoundationPracticeActivity extends Activity {
                 PHASES[i] + "生" + PHASES[born] + "。相生顺序是：木生火、火生土、土生金、金生水、水生木。",
                 "wuxing", PHASES[i] + "生" + PHASES[born]));
             int controlled = (i + 2) % 5;
-            Choices controlling = phaseChoices(PHASES[controlled], i + 1);
+            Choices controlling = fourChoices(PHASES[controlled], PHASES[born], PHASES[(i+3)%5], PHASES[(i+4)%5], (i+1)%4);
             rows.add(new Question("wuxing_control_" + i, "wuxing", PHASES[i] + "克什么？", controlling.values, controlling.answer,
                 PHASES[i] + "克" + PHASES[controlled] + "。相克顺序是：木克土、土克水、水克火、火克金、金克木。",
                 "wuxing", PHASES[i] + "克" + PHASES[controlled]));
@@ -270,6 +271,9 @@ public final class FoundationPracticeActivity extends Activity {
             tile.addView(caption(String.format(Locale.CHINA, "%02d  ·  %d题", i + 1, questions.size())));
             tile.addView(heading(TRACK_TITLES[i], 21));
             tile.addView(body(TRACK_NOTES[i]));
+            if ("bagua".equals(id)) {
+                addButton(tile, "看八卦取象图", false, v -> TrigramGalleryActivity.open(this, TrigramLesson.WATER));
+            }
             tile.addView(progressBar(done, Math.max(1, questions.size())));
             tile.addView(caption("掌握 " + done + " / " + questions.size() + (attempts == 0 ? " · 尚未作答" : " · 正确率 " + Math.round(correct * 100f / attempts) + "%")));
             if (questions.isEmpty()) {
@@ -306,12 +310,33 @@ public final class FoundationPracticeActivity extends Activity {
         content.addView(progressBar(masteredQuestions(track), questions.size()), simpleParams(0, 10, 0, 0));
 
         LinearLayout prompt = card();
-        if (question.visual.length() > 0) {
+        if ("wuxing".equals(question.visual)) {
+            boolean revealed=selectedOption>=0;
+            String answer=question.options[question.answer];
+            String chosen=revealed?question.options[selectedOption]:null;
+            prompt.addView(heading(question.prompt,23));
+            prompt.addView(YaoViews.phases(this,question.visualLabel.substring(0,1),revealed?answer:null,chosen,phase->{
+                for(int i=0;i<question.options.length;i++) if(phase.equals(question.options[i])){submit(question,i);break;}
+            }),new LinearLayout.LayoutParams(-1,dp(220)));
+            prompt.addView(caption(!revealed?"点图上的五行，或在下方选择":(answer.equals(chosen)?"答对了   ":"你选了"+chosen+"   ")+question.visualLabel+
+                    (question.visualLabel.contains("生")?"  ·  沿外圈相生":"  ·  看内线相克")));
+        } else if (question.visual.length() > 0) {
             PracticeVisual visual = new PracticeVisual(this, question.visual, question.visualLabel);
-            prompt.addView(visual, new LinearLayout.LayoutParams(-1, dp("wuxing".equals(question.visual) ? 235 : 190)));
+            prompt.addView(visual, new LinearLayout.LayoutParams(-1, dp(190)));
         }
-        prompt.addView(heading(question.prompt, 23));
+        if (!"wuxing".equals(question.visual)) prompt.addView(heading(question.prompt, 23));
         final boolean answered = selectedOption >= 0;
+        if(answered && "wuxing".equals(question.visual)){
+            boolean correct=selectedOption==question.answer;
+            prompt.addView(body(question.explanation));
+            LinearLayout actions=row();
+            if(!correct)addWeightedButton(actions,"再答一次",true,v->{
+                selectedOption=-1;showQuestion(currentTrack,currentIndex);
+            });
+            addWeightedButton(actions,correct?"下一题":"先看下一题",correct,v->moveNext());
+            prompt.addView(actions);
+            return;
+        }
         for (int i = 0; i < question.options.length; i++) {
             final int choice = i;
             String label = (char) ('A' + i) + ".  " + question.options[i];
@@ -336,7 +361,7 @@ public final class FoundationPracticeActivity extends Activity {
             addButton(feedback, correct ? "下一题" : "先看下一题", false, new View.OnClickListener() {
                 @Override public void onClick(View view) { moveNext(); }
             });
-        } else {
+        } else if(!"wuxing".equals(question.visual)) {
             LinearLayout note = card();
             note.addView(caption("选择答案后立即显示正确项与记忆提示。"));
         }
@@ -473,7 +498,11 @@ public final class FoundationPracticeActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(10), dp(18), dp(30));
-        content.addView(JianYiUi.hero(this, title, subtitle));
+        // The general five-elements emblem exposes all five answers to TalkBack.
+        if("question".equals(page)&&"wuxing".equals(currentTrack)){
+            content.addView(heading(title,25));
+            content.addView(caption(subtitle));
+        }else content.addView(JianYiUi.hero(this, title, subtitle));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
         JianYiUi.applySystemBars(this);
@@ -565,14 +594,12 @@ public final class FoundationPracticeActivity extends Activity {
             super(context);
             this.kind = kind;
             this.label = label == null ? "" : label;
-            setContentDescription("wuxing".equals(kind) ? "五行关系图，当前考查" + this.label
-                : "卦图，爻位从下往上读");
+            setContentDescription("ganzhi".equals(kind) ? this.label : "卦图，爻位从下往上读");
         }
         private float dp(float value) { return JianYiUi.dp(getContext(), value); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if ("wuxing".equals(kind)) drawWuxing(canvas);
-            else if ("ganzhi".equals(kind)) drawGanzhi(canvas);
+            if ("ganzhi".equals(kind)) drawGanzhi(canvas);
             else drawLines(canvas);
         }
         private void drawLines(Canvas canvas) {
@@ -602,45 +629,6 @@ public final class FoundationPracticeActivity extends Activity {
             paint.setTextSize(dp(label.length() > 2 ? 30 : 58));
             Paint.FontMetrics fm = paint.getFontMetrics();
             canvas.drawText(label, getWidth() / 2f, getHeight() / 2f - (fm.ascent + fm.descent) / 2f, paint);
-        }
-        private void drawWuxing(Canvas canvas) {
-            final int[] colors = {0xff3f8a5a, 0xffc64a3d, 0xffa77a3f, 0xff8f9692, 0xff39759b};
-            float cx = getWidth() / 2f, cy = getHeight() / 2f + dp(5);
-            float radius = Math.min(getWidth(), getHeight()) * .34f;
-            float node = Math.min(dp(29), radius * .28f);
-            float[] xs = new float[5], ys = new float[5];
-            for (int i = 0; i < 5; i++) {
-                double angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
-                xs[i] = cx + (float) Math.cos(angle) * radius;
-                ys[i] = cy + (float) Math.sin(angle) * radius;
-            }
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(0xff9aac9f);
-            Path cycle = new Path();
-            cycle.moveTo(xs[0], ys[0]);
-            for (int i = 1; i < 5; i++) cycle.lineTo(xs[i], ys[i]);
-            cycle.close();
-            canvas.drawPath(cycle, paint);
-            Path star = new Path();
-            star.moveTo(xs[0], ys[0]);
-            int position = 0;
-            for (int i = 0; i < 5; i++) { position = (position + 2) % 5; star.lineTo(xs[position], ys[position]); }
-            canvas.drawPath(star, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            paint.setTextSize(dp(20));
-            for (int i = 0; i < 5; i++) {
-                paint.setColor(colors[i]);
-                canvas.drawCircle(xs[i], ys[i], node, paint);
-                paint.setColor(0xffffffff);
-                Paint.FontMetrics fm = paint.getFontMetrics();
-                canvas.drawText(PHASES[i], xs[i], ys[i] - (fm.ascent + fm.descent) / 2f, paint);
-            }
-            paint.setColor(JianYiUi.INK);
-            paint.setTextSize(dp(16));
-            canvas.drawText(label, cx, cy - (paint.ascent() + paint.descent()) / 2f, paint);
         }
     }
 }

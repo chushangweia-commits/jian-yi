@@ -34,6 +34,7 @@ import org.json.JSONObject;
 
 /** Native local notes and system document picker; no account or storage permission. */
 public final class NotebookActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private static final int EXPORT = 7201, IMPORT = 7202;
     private NotebookStore store;
     private NotebookRecord current;
@@ -81,7 +82,11 @@ public final class NotebookActivity extends Activity {
                     edit();
                     if (saved.containsKey("editor")) fillEditor(restore(saved.getBundle("editor")));
                 }
-                else if ("detail".equals(mode)) showDetail();
+                else if ("detail".equals(mode)) {
+                    showDetail();
+                    quickAnalysis.setText(saved.getString("draft_analysis",current.analysis));
+                    quickFeedback.setText(saved.getString("draft_feedback",current.feedback));
+                }
                 else showList();
             } else if (getIntent().getBooleanExtra("draft", false)) {
                 current = NotebookStore.draft(getIntent().getStringExtra("method"), getIntent().getStringExtra("info"),
@@ -106,16 +111,39 @@ public final class NotebookActivity extends Activity {
         LinearLayout shell = column(); JianYiUi.applyScenic(shell,JianYiUi.SCENE_DIVINATION); shell.setFitsSystemWindows(true);
         LinearLayout nav = new LinearLayout(this); nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setPadding(dp(16), dp(8), dp(16), dp(6));
-        Button back = action("返回", false, new View.OnClickListener() { @Override public void onClick(View v) { onBackPressed(); } });
-        nav.addView(back, new LinearLayout.LayoutParams(dp(88), -2));
-        TextView label = text(heading, 18, true); label.setGravity(Gravity.CENTER);
-        nav.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        nav.addView(Ink.iconButton(this,Ink.LEFT,"返回",v->onBackPressed()));
+        TextView label = Ink.serif(this,heading,21,JianYiUi.INK);label.setGravity(Gravity.CENTER);
+        nav.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        nav.addView(Ink.iconButton(this,Ink.READ,"易学小辞典",v->DiscoverActivity.terms(this)));
         shell.addView(nav);
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
         content = column(); content.setPadding(dp(16), 0, dp(16), dp(28));
-        content.addView(JianYiUi.hero(this, heading, subtitle)); scroll.addView(content);
+        if(!"detail".equals(mode)){
+            TextView sub=Ink.meta(this,subtitle);XiangViews.pad(sub,2,8);
+            content.addView(sub);
+        }
+        content.setFocusableInTouchMode(true);content.requestFocus();
+        scroll.addView(content);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(shell);
+    }
+
+    private EditText quickAnalysis,quickFeedback;
+    private TextView revision;
+    private void showRevision(){
+        if(revision!=null)revision.setText("上次更新  "+date(current.updatedAt)+"   ·   第 "+current.revision+" 版");
+    }
+
+    static String listTitle(NotebookRecord item,String name,boolean hide){
+        String original=item.title.trim(),question=item.question.trim().replaceAll("[\\s　]+"," ");
+        String pair="上"+MeihuaEngine.trigramName(item.upper)+"下"+MeihuaEngine.trigramName(item.lower);
+        boolean generated=original.isEmpty()||original.equals(item.method+" · "+pair)||
+                (item.method.startsWith("六爻")&&original.equals("六爻 · "+name))||
+                (item.method.startsWith("大衍")&&original.equals("大衍筮法 · "+name));
+        if(!generated)return original;
+        if(hide||question.isEmpty())return original.isEmpty()?name:original;
+        int cut=question.codePointCount(0,question.length());
+        return cut>30?question.substring(0,question.offsetByCodePoints(0,30))+"…":question;
     }
 
     private void showList() {
@@ -123,28 +151,41 @@ public final class NotebookActivity extends Activity {
         mode = "list"; current = null;
         try {
             int count = store.count(); if (offset >= count) offset = Math.max(0, ((count - 1) / 50) * 50);
-            page("卦例本", "梅花与六爻统一记录，也留下后来的观察");
-            LinearLayout summary = card("本机卦例", count + " 条记录 · 收藏优先\n备份包含卦例、八字命盘、出生资料和 AI 对话草稿，不含 API 密钥。备份文件未加密，请妥善保管。");
-            LinearLayout actions = new LinearLayout(this);
-            Button export = action("导出备份", false, new View.OnClickListener() { @Override public void onClick(View v) { exportPicker(); } });
-            Button restore = action("导入备份", false, new View.OnClickListener() { @Override public void onClick(View v) { importPicker(); } });
-            actions.addView(export, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1); right.leftMargin = dp(8);
-            actions.addView(restore, right); summary.addView(actions);
+            page("卦例本", count == 0 ? "排盘与复盘记录" : count + " 条记录，收藏优先");
+            android.content.SharedPreferences prefs=getSharedPreferences("notebook_display",MODE_PRIVATE);
+            boolean hide=prefs.getBoolean("hide_question",false);
+            LinearLayout controls=XiangViews.row(this);
+            XiangViews.across(controls,XiangViews.chip(this,hide?"显示问题摘要":"隐藏问题摘要",hide,v->{
+                prefs.edit().putBoolean("hide_question",!hide).apply();
+                showList();
+            }),0);
+            XiangViews.across(controls,XiangViews.chip(this,"备份与恢复",false,v->showBackupActions()),7);
+            content.addView(controls);
+            if(hide)XiangViews.add(content,XiangViews.type(this,"问题摘要已隐藏，自定标题和标签仍可见。",13,JianYiUi.MUTED,false),5);
             List<NotebookRecord> rows = store.listPage(offset, 50);
-            if (rows.isEmpty()) card("从一次起卦开始", "起卦结果会自动成为卦例。教学案例也可以保存成自己的学习笔记。");
+            if (rows.isEmpty()) {
+                XiangViews.add(content,XiangViews.cover(this,4,"第一次记录","从一个问题开始","看看山水蒙，试着写下自己的观察  ›",
+                    v->XiangReaderActivity.open(this,4)),18);
+                LinearLayout empty = card("还没有卦例", "起卦后，排盘和所问事项会保存在这里。");
+                empty.addView(action("去起卦", true, v -> JianYiHome.navigate(this, "casting")));
+            }
             for (final NotebookRecord row : rows) {
-                boolean liuyao = row.method != null && row.method.startsWith("六爻");
-                boolean dayan = row.method != null && row.method.startsWith("大衍");
-                String description = (liuyao ? "六爻排盘" : dayan ? "大衍筮法" : hexName(row) + " · 第 " + row.moving + " 爻动") + "\n" + date(row.createdAt)
-                    + (row.tags.trim().length() == 0 ? "" : "\n" + row.tags);
-                LinearLayout item = card((row.favorite ? "★ " : "") + row.title, description);
-                item.addView(action("查看卦例", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        try { current = store.find(row.id); if (current == null) throw new IllegalStateException("记录已被删除。"); showDetail(); }
-                        catch (Exception e) { error("无法读取卦例", e); }
-                    }
-                }));
+                String name=hexName(row);
+                String description=name+" · "+movingSummary(row)+"\n"+row.method+" · "+date(row.createdAt)
+                        +(row.tags.trim().isEmpty()?"":"\n"+row.tags);
+                View.OnClickListener open=v -> {
+                    try {
+                        current = store.find(row.id);
+                        if (current == null) throw new IllegalStateException("记录已被删除。");
+                        showDetail();
+                    } catch (Exception e) { error("无法读取卦例", e); }
+                };
+                String title=(row.favorite ? "★ " : "")+listTitle(row,name,hide);
+                Xiang picture=(row.upper>=1 && row.upper<=8 && row.lower>=1 && row.lower<=8)
+                    ? Xiang.find(MeihuaEngine.fromTrigrams(row.upper,row.lower,1).baseCode) : null;
+                if(picture!=null) content.addView(XiangViews.entry(this,picture,title,description,open));
+                else content.addView(JianYiUi.listRow(this,title,description,open));
+                content.addView(JianYiUi.rule(this));
             }
             if (count > 50) {
                 TextView index = text("第 " + (offset / 50 + 1) + " 页，共 " + ((count + 49) / 50) + " 页", 14, false);
@@ -159,6 +200,16 @@ public final class NotebookActivity extends Activity {
         } catch (Exception e) { fatal(e); }
     }
 
+    private void showBackupActions() {
+        AlertDialog dialog = JianYiUi.dialogBuilder(this)
+            .setTitle("备份与恢复")
+            .setMessage("备份包含卦例、八字命盘、出生资料和 AI 对话草稿，不含 API 密钥。备份文件未加密，请妥善保管。")
+            .setPositiveButton("导出备份", (d, which) -> exportPicker())
+            .setNeutralButton("导入备份", (d, which) -> importPicker())
+            .setNegativeButton("取消", null).create();
+        JianYiUi.showDialog(this, dialog);
+    }
+
     private void showDetail() {
         hideKeyboard();
         if (current == null) { showList(); return; }
@@ -166,17 +217,47 @@ public final class NotebookActivity extends Activity {
         page("卦例详情", current.title);
         final boolean liuyao = current.method != null && current.method.startsWith("六爻");
         final boolean dayan = current.method != null && current.method.startsWith("大衍");
-        LinearLayout head = card((current.favorite ? "★ " : "") + current.title,
-            (liuyao ? "六爻排盘" : dayan ? "大衍筮法 · 十八变成卦" : hexName(current) + " · 第 " + current.moving + " 爻动") + "\n记录创建：" + date(current.createdAt)
-                + "\n更新：" + date(current.updatedAt) + " · 修订 " + current.revision);
-        head.addView(action("编辑笔记", true, new View.OnClickListener() { @Override public void onClick(View v) { edit(); } }));
+        String name=hexName(current),moving=movingSummary(current);
+        LinearLayout head=column();JianYiUi.surface(head);XiangViews.pad(head,14,15);
+        String question=current.question.trim();
+        head.addView(XiangViews.type(this,(current.favorite?"★  ":"")+(question.isEmpty()?current.title:question),20,JianYiUi.INK,true));
+        String title=listTitle(current,name,false);
+        if(!question.isEmpty()&&title.equals(current.title)&&!title.equals(question))
+            XiangViews.add(head,XiangViews.type(this,title,14,JianYiUi.MUTED,false),5);
+        LinearLayout summary=XiangViews.row(this);
+        String code=MeihuaEngine.fromTrigrams(current.upper,current.lower,1).baseCode;
+        YaoViews.Chart symbol=new YaoViews.Chart(this);
+        if(!liuyao&&!dayan)symbol.mask=1<<(current.moving-1);
+        else for(int i=0;i<6;i++)if(moving.contains(YaoViews.POS[i]))symbol.mask|=1<<i;
+        symbol.set(code,0,false);
+        symbol.setContentDescription(name+"，"+moving);
+        summary.addView(symbol,dp(53),dp(65));
+        LinearLayout words=column();
+        words.addView(XiangViews.type(this,name+" · "+moving,16,JianYiUi.ACCENT,true));
+        XiangViews.add(words,XiangViews.type(this,current.method+"\n"+date(current.createdAt),13,JianYiUi.MUTED,false),4);
+        XiangViews.across(summary,words,14);
+        XiangViews.add(head,summary,12);
+        XiangViews.add(content,head,8);
+        LinearLayout review=column();
+        quickAnalysis=input(review,"当时怎么想",current.analysis,true,2);
+        quickFeedback=input(review,"后来发生了什么",current.feedback,true,2);
+        quickAnalysis.setHint("写下判断和理由");
+        quickFeedback.setHint("补记实际结果，哪些想法变了？");
+        quickAnalysis.setMaxLines(8);quickFeedback.setMaxLines(8);
+        review.addView(action("保存补记",true,v->saveReview()));
+        revision=XiangViews.type(this,"",13,JianYiUi.MUTED,false);
+        revision.setGravity(Gravity.CENTER);
+        XiangViews.add(review,revision,6);showRevision();
+        review.addView(action("编辑标题、标签与完整笔记",false,v->{if(!pendingReview()||saveReview())edit();}));
+        XiangViews.add(content,review,17);
+        head=card("排盘与解读",name+" · "+current.method);
         if (!liuyao && !dayan) head.addView(action("查看本卦、互卦与变卦", false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 StudyModules.showNotebookResult(NotebookActivity.this, current.upper, current.lower, current.moving,
                     current.method, current.info, current.id, current.question);
             }
         }));
-        if (!liuyao && !dayan) head.addView(action("AI 解卦 · 1000字内（需联网）", false, new View.OnClickListener() {
+        if (!liuyao && !dayan) head.addView(action(JianYiUi.aiLabel(this, "AI 解卦 · 1000字内（需联网）"), false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 AiReadingActivity.launch(NotebookActivity.this, current.upper, current.lower, current.moving,
                     current.method, AiReadingStore.notebookReference(current.id), current.question);
@@ -189,7 +270,7 @@ public final class NotebookActivity extends Activity {
                 StudyModules.showDayanResult(NotebookActivity.this, current.upper, current.lower, values, current.id, current.question);
             }
         }));
-        if (dayan) head.addView(action("AI 解卦 · 200字内（需联网）", false, new View.OnClickListener() {
+        if (dayan) head.addView(action(JianYiUi.aiLabel(this, "AI 解卦 · 200字内（需联网）"), false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int[] values = dayanValues(current.info);
                 if (values == null) { toast("这条旧记录缺少完整六爻数值，无法进行大衍 AI 解读。"); return; }
@@ -197,19 +278,39 @@ public final class NotebookActivity extends Activity {
                     AiReadingContext.dayanMethod(values), AiReadingStore.notebookReference(current.id), current.question);
             }
         }));
-        if (liuyao) head.addView(action("六爻 AI 解读与追问（需联网）", true, new View.OnClickListener() {
+        if (liuyao) head.addView(action(JianYiUi.aiLabel(this, "六爻 AI 解读与追问（需联网）"), true, new View.OnClickListener() {
             @Override public void onClick(View v) { LiuYaoActivity.open(NotebookActivity.this, current.id, ""); }
         }));
-        noteCard("所问事项", current.question, "尚未填写所问事项。");
+
         aiPanel = column(); content.addView(aiPanel); refreshAiPanel();
-        noteCard("自己的事前分析", current.analysis, "可以先记下自己的分析，再查看参考解析。");
-        noteCard("后续观察与复盘", current.feedback, "之后补充发生了什么、哪些理解需要调整。");
         if (current.tags.trim().length() > 0) noteCard("标签", current.tags, "");
         noteCard("取数依据 · " + current.method, current.info, "未填写取数依据。");
         if (current.sourceCaseId.length() > 0) noteCard("学习案例", caseName(current.sourceCaseId), "");
         content.addView(action("删除这一条卦例", false, new View.OnClickListener() {
             @Override public void onClick(View v) { deleteConfirm(); }
         }));
+    }
+
+    private boolean pendingReview(){
+        return "detail".equals(mode)&&current!=null&&quickAnalysis!=null&&quickFeedback!=null&&
+                (!current.analysis.equals(quickAnalysis.getText().toString())||
+                 !current.feedback.equals(quickFeedback.getText().toString()));
+    }
+    private boolean saveReview(){
+        if(!pendingReview()){toast("补记已保存");return true;}
+        try{
+            NotebookRecord next=current.copy();
+            next.analysis=quickAnalysis.getText().toString();
+            next.feedback=quickFeedback.getText().toString();
+            BackupCodec.validate(next);
+            current=store.save(next);
+            showRevision();
+            hideKeyboard();
+            quickAnalysis.setText(current.analysis);quickFeedback.setText(current.feedback);
+            content.requestFocus();
+            toast("补记已保存");
+            return true;
+        }catch(Exception error){error("补记未保存",error);return false;}
     }
 
     static int[] dayanValues(String info) {
@@ -430,12 +531,21 @@ public final class NotebookActivity extends Activity {
                 .setNegativeButton("继续编辑", null).setPositiveButton("放弃修改", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { if (exists) showDetail(); else finish(); }
                 }).show();
+        } else if (pendingReview()){
+            JianYiUi.showDialog(this,JianYiUi.dialogBuilder(this).setTitle("补记还没保存")
+                    .setPositiveButton("保存并返回",(d,w)->{if(saveReview())showList();})
+                    .setNegativeButton("继续填写",null)
+                    .setNeutralButton("放弃修改",(d,w)->showList()).create());
         } else if ("detail".equals(mode)) showList();
         else finish();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out); out.putString("mode", mode); out.putInt("offset", offset);
+        if(pendingReview()){
+            out.putString("draft_analysis",quickAnalysis.getText().toString());
+            out.putString("draft_feedback",quickFeedback.getText().toString());
+        }
         if (current != null) out.putBundle("record", state(current));
         if (current != null && "edit".equals(mode)) out.putBundle("editor", state(collect()));
     }

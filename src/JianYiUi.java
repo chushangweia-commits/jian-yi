@@ -8,6 +8,7 @@ import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Bitmap;
@@ -20,6 +21,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -51,18 +53,18 @@ import java.util.ArrayList;
 
 /** Small native design primitives for 简易. No assets, network or additional permissions. */
 public final class JianYiUi {
-    public static final int PAPER = 0xfffaf5eb;
-    public static final int PAPER_LINE = 0xffd9cab6;
-    public static final int SEAL = 0xff93382e;
-    public static final int BOOK_INK = 0xff252820;
-    public static final int BOOK_MUTED = 0xff625b50;
+    public static final int PAPER = 0xfffaf8f2;
+    public static final int PAPER_LINE = 0xffe2e3d9;
+    public static final int SEAL = 0xff135c50;
+    public static final int BOOK_INK = 0xff172f2b;
+    public static final int BOOK_MUTED = 0xff52655f;
     public static final int INK = BOOK_INK;
     public static final int ACCENT = SEAL;
-    public static final int GOLD = 0xffa88a5b;
+    public static final int GOLD = 0xff99542c;
     public static final int MUTED = BOOK_MUTED;
     public static final int LINE = PAPER_LINE;
     public static final int WHITE = 0xffffffff;
-    public static final int SOFT = 0xfff1e9dc;
+    public static final int SOFT = 0xffeaf1ea;
     public static final int SCENE_HOME = 1;
     public static final int SCENE_READING = 2;
     public static final int SCENE_DIVINATION = 3;
@@ -160,13 +162,13 @@ public final class JianYiUi {
         button.setTextColor(new ColorStateList(new int[][] {DISABLED, DEFAULT},
             new int[] {BOOK_MUTED, primary ? WHITE : SEAL}));
         StateListDrawable states = new StateListDrawable();
-        states.addState(DISABLED, rounded(context, SOFT, LINE, 5f));
-        states.addState(PRESSED, rounded(context, primary ? 0xff772921 : 0xffefe3d4, SEAL, 5f));
-        states.addState(DEFAULT, rounded(context, primary ? SEAL : PAPER, SEAL, 5f));
+        states.addState(DISABLED, rounded(context, SOFT, LINE, 13f));
+        states.addState(PRESSED, rounded(context, primary ? 0xff103f37 : 0xffd4e6dc, SEAL, 13f));
+        states.addState(DEFAULT, rounded(context, primary ? SEAL : WHITE, primary ? SEAL : LINE, 13f));
         if (Build.VERSION.SDK_INT >= 21) {
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(
-                primary ? 0x30ffffff : 0x22984e40), states,
-                rounded(context, WHITE, 0, 5f)));
+                primary ? 0x30ffffff : 0x22175a4d), states,
+                rounded(context, WHITE, 0, 13f)));
             button.setElevation(0f);
             button.setStateListAnimator(null);
         } else {
@@ -179,8 +181,8 @@ public final class JianYiUi {
         Context context = input.getContext();
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused},
-            rounded(context, 0xfffdfaf3, ACCENT, 5f));
-        states.addState(DEFAULT, rounded(context, 0xfffdfaf3, 0xffb9a891, 5f));
+            rounded(context, 0xffffffff, ACCENT, 13f));
+        states.addState(DEFAULT, rounded(context, 0xffffffff, 0xffbfcec6, 13f));
         input.setBackground(states);
         input.setTextColor(INK);
         input.setHintTextColor(MUTED);
@@ -192,7 +194,7 @@ public final class JianYiUi {
     }
 
     public static GradientDrawable cardBackground(Context context) {
-        return rounded(context, 0xfffdf9f0, LINE, 5f);
+        return rounded(context, 0xffffffff, LINE, 13f);
     }
 
     /** Original low-contrast artwork, center-cropped and washed for reliable text contrast. */
@@ -207,8 +209,12 @@ public final class JianYiUi {
 
     /** Subtle physical feedback for touch without changing click or accessibility behavior. */
     public static void pressFeedback(final View view){
-        view.setOnTouchListener(new View.OnTouchListener(){public boolean onTouch(View v,android.view.MotionEvent event){
+        view.setOnTouchListener(new View.OnTouchListener(){
+        private boolean pressing;
+        public boolean onTouch(View v,android.view.MotionEvent event){
             if(!v.isEnabled())return false;
+            if (event.getAction()==android.view.MotionEvent.ACTION_DOWN) pressing=animationsEnabled(v.getContext());
+            if (!pressing) return false;
             if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
                 v.animate().scaleX(.985f).scaleY(.985f).setDuration(120).setInterpolator(new PathInterpolator(.32f,.72f,0f,1f)).start();
             }else if(event.getAction()==android.view.MotionEvent.ACTION_UP||event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
@@ -235,7 +241,7 @@ public final class JianYiUi {
     public static void textStyle(TextView text, float sizeSp, boolean title) {
         text.setTextSize(sizeSp);
         text.setTextColor(INK);
-        text.setTypeface(Typeface.create(title ? "serif" : "sans-serif", Typeface.NORMAL));
+        text.setTypeface(Typeface.create(title ? "sans-serif-medium" : "sans-serif", title ? Typeface.BOLD : Typeface.NORMAL));
         text.setIncludeFontPadding(false);
     }
 
@@ -471,6 +477,110 @@ public final class JianYiUi {
         view.setTranslationY(dp(view.getContext(), 8));
         view.animate().alpha(1f).translationY(0f).setDuration(250L)
             .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    // ---- Reading size -------------------------------------------------------------
+    // Every page in 简易 sizes text in sp, so one multiplier on the font scale resizes the
+    // whole app. Each Activity wraps its base context with withReadingScale().
+    private static final String READING_PREFS = "jianyi_reading_v1";
+    private static final float[] READING_FACTORS = {1f, 1.15f, 1.3f};
+    public static final String[] READING_SIZE_NAMES = {"标准", "较大", "特大"};
+    private static final float MAX_FONT_SCALE = 1.6f;
+
+    /** Pure math, kept free of Android types so the offline checks can cover it. */
+    public static float readingFontScale(float systemScale, int index) {
+        int safe = Math.max(0, Math.min(READING_FACTORS.length - 1, index));
+        float base = systemScale > 0f ? systemScale : 1f;
+        return Math.min(Math.max(MAX_FONT_SCALE, base), base * READING_FACTORS[safe]);
+    }
+
+    public static int readingSizeIndex(Context context) {
+        int saved = context.getSharedPreferences(READING_PREFS, Context.MODE_PRIVATE).getInt("size", 0);
+        return Math.max(0, Math.min(READING_FACTORS.length - 1, saved));
+    }
+
+    public static void setReadingSizeIndex(Context context, int index) {
+        int safe = Math.max(0, Math.min(READING_FACTORS.length - 1, index));
+        context.getSharedPreferences(READING_PREFS, Context.MODE_PRIVATE).edit().putInt("size", safe).apply();
+    }
+
+    /** Call from Activity.attachBaseContext so text follows the size chosen in 设置. */
+    public static Context withReadingScale(Context base) {
+        int index = readingSizeIndex(base);
+        if (index == 0) return base;
+        // Override only the font scale; every other setting keeps following the system.
+        Configuration override = new Configuration();
+        override.fontScale = readingFontScale(base.getResources().getConfiguration().fontScale, index);
+        return base.createConfigurationContext(override);
+    }
+
+    // ---- AI entry labels ----------------------------------------------------------
+    /** Pure label rule: until a key is saved, say "先设置" instead of "需联网". */
+    public static String aiLabel(boolean hasKey, String label) {
+        if (hasKey) return label;
+        if (label.contains("（需联网）")) return label.replace("（需联网）", "（先设置）");
+        return label + "（先设置）";
+    }
+
+    public static String aiLabel(Context context, String label) {
+        return aiLabel(AiSettings.hasKey(context), label);
+    }
+
+    // ---- Shared list row ----------------------------------------------------------
+    public static View rule(Context context) {
+        View line = new View(context);
+        line.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(context, 1)));
+        line.setBackgroundColor(PAPER_LINE);
+        return line;
+    }
+
+    /**
+     * One tappable line: name, one-line detail and a seal-red chevron. Used for navigation so
+     * that outlined buttons are kept for real actions. Child 0 holds the name and detail texts.
+     */
+    public static LinearLayout listRow(Context context, String name, String detail, View.OnClickListener action) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(context, 2), dp(context, 8), dp(context, 3), dp(context, 8));
+        row.setMinimumHeight(dp(context, 56));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1993382e), null, new ColorDrawable(WHITE)));
+        row.setOnClickListener(action);
+        LinearLayout words = new LinearLayout(context);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(context);
+        title.setTextSize(16f);
+        title.setTextColor(BOOK_INK);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        words.addView(title);
+        TextView sub = new TextView(context);
+        sub.setTextSize(13f);
+        sub.setTextColor(BOOK_MUTED);
+        sub.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        sub.setLineSpacing(dp(context, 2), 1f);
+        words.addView(sub);
+        words.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView more = new TextView(context);
+        more.setText("›");
+        more.setTextSize(22f);
+        more.setTextColor(SEAL);
+        more.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(more);
+        setRow(row, name, detail);
+        return row;
+    }
+
+    /** Changes the texts of a row made by listRow (for example an expand/collapse row). */
+    public static void setRow(LinearLayout row, String name, String detail) {
+        LinearLayout words = (LinearLayout) row.getChildAt(0);
+        ((TextView) words.getChildAt(0)).setText(name);
+        TextView sub = (TextView) words.getChildAt(1);
+        sub.setText(detail);
+        sub.setVisibility(detail == null || detail.length() == 0 ? View.GONE : View.VISIBLE);
+        row.setContentDescription(detail == null || detail.length() == 0 ? name : name + "，" + detail);
     }
 
     public static boolean animationsEnabled(Context context) {

@@ -38,6 +38,7 @@ import org.json.JSONObject;
 
 /** Independent six-line casting tool. Existing Meihua calculation and AI flows remain untouched. */
 public final class LiuYaoActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private static final String[] VALUES = {"尚未录入", "6 · 老阴（动）", "7 · 少阳", "8 · 少阴", "9 · 老阳（动）"};
     private final Spinner[] selectors = new Spinner[6];
     private final int[] lines = new int[6];
@@ -47,6 +48,16 @@ public final class LiuYaoActivity extends Activity {
     private Button aiButton;
     private Button coinsButton;
     private TextView castingProgress;
+    private final LinearLayout[] castRows=new LinearLayout[6];
+    private YaoViews.Ledger ledger;
+
+    private void mark(int last,int[] faces) {
+        ledger.sync(lines,last,faces);
+        for(int i=0;i<6;i++) if(castRows[i]!=null){
+            boolean active=last==i && lines[i]>0;
+            castRows[i].setBackground(active?JianYiUi.rounded(this,XiangViews.TEA,0,11):null);
+        }
+    }
     private NotebookRecord record;
     private String pendingRecordId;
     private AiReadingStore chatStore;
@@ -95,6 +106,7 @@ public final class LiuYaoActivity extends Activity {
                 }
             }
             changingLines = false;
+            mark(-1,null);
             if (state != null) pendingRecordId = state.getString("casting_pending_id");
             updateProgress();
         }
@@ -157,6 +169,9 @@ public final class LiuYaoActivity extends Activity {
         content.addView(ask);
         LinearLayout casting = card(); casting.addView(title("录入六爻"));
         timeButton=button(timeLabel(),false,new View.OnClickListener(){public void onClick(View v){pickDate();}});casting.addView(timeButton);
+        ledger=new YaoViews.Ledger(this,true);
+        ledger.sync(lines,-1,null);
+        XiangViews.add(casting,ledger,6);
         castingProgress=text("已录入 0 / 6 爻 · 从初爻开始",14,JianYiUi.ACCENT,true);casting.addView(castingProgress);
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
         coinsButton=button("投掷初爻",false,new View.OnClickListener(){public void onClick(View v){castCoins();}});
@@ -165,7 +180,7 @@ public final class LiuYaoActivity extends Activity {
         LinearLayout.LayoutParams half2=new LinearLayout.LayoutParams(0,-2,1);half2.leftMargin=dp(5);actions.addView(calculate,half2);
         casting.addView(actions);
         for (int visual=5; visual>=0; visual--) addLine(casting, visual);
-        casting.addView(actionLink("清空六爻，重新起卦 ›",new View.OnClickListener(){public void onClick(View v){changingLines=true;Arrays.fill(lines,0);for(Spinner s:selectors)s.setSelection(0);changingLines=false;invalidateChart();updateProgress();}}));
+        casting.addView(actionLink("清空六爻，重新起卦 ›",new View.OnClickListener(){public void onClick(View v){changingLines=true;Arrays.fill(lines,0);for(Spinner s:selectors)s.setSelection(0);changingLines=false;mark(-1,null);invalidateChart();updateProgress();}}));
         content.addView(casting);
         result = new LinearLayout(this); result.setOrientation(LinearLayout.VERTICAL); content.addView(result);
         ai = new LinearLayout(this); ai.setOrientation(LinearLayout.VERTICAL); content.addView(ai);
@@ -176,21 +191,29 @@ public final class LiuYaoActivity extends Activity {
         String[] names={"初爻","二爻","三爻","四爻","五爻","上爻"};
         TextView label=text(names[index],15,JianYiUi.INK,true); row.addView(label,new LinearLayout.LayoutParams(dp(58),-2));
         Spinner spinner=new Spinner(this); spinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, VALUES));
-        spinner.setSelection(0); selectors[index]=spinner;
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int position,long id){int value=position==0?0:position+5;if(lines[index]!=value){lines[index]=value;if(!changingLines)invalidateChart();}updateProgress();}});
+        castRows[index]=row; spinner.setSelection(0); selectors[index]=spinner;
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int position,long id){int value=position==0?0:position+5;if(lines[index]!=value){lines[index]=value;if(!changingLines){invalidateChart();mark(index,null);}}updateProgress();}});
         row.addView(spinner,new LinearLayout.LayoutParams(0,dp(52),1)); parent.addView(row);
     }
 
     private void castCoins() {
         int next=0;while(next<6&&lines[next]!=0)next++;
         if(next==6)return;
-        invalidateChart();int sum=0;for(int c=0;c<3;c++)sum+=random.nextBoolean()?3:2;
-        lines[next]=sum;selectors[next].setSelection(sum-5);updateProgress();
-        Toast.makeText(this,positionName(next+1)+"："+sum+(next==5?"，六爻已齐，可以生成排盘。":"，继续投掷下一爻。"),Toast.LENGTH_SHORT).show();
+        invalidateChart();
+        int sum=0;
+        int[] faces=new int[3];
+        for(int c=0;c<3;c++){
+            faces[c]=random.nextBoolean()?3:2;
+            sum+=faces[c];
+        }
+        lines[next]=sum;
+        selectors[next].setSelection(sum-5);
+        mark(next,faces);
+        updateProgress();
     }
 
     private void updateProgress(){if(castingProgress==null||coinsButton==null)return;int count=0,next=0;for(int v:lines)if(v!=0)count++;while(next<6&&lines[next]!=0)next++;castingProgress.setText("已录入 "+count+" / 6 爻"+(count==6?" · 可以生成排盘":" · 下一次投掷"+positionName(next+1)));coinsButton.setText(count==6?"六爻已齐":"投掷"+positionName(next+1));coinsButton.setEnabled(count<6);}
-    private void cancelRequest(){requestState.invalidate();if(cancellation!=null)cancellation.cancel();cancellation=null;busy=false;if(aiButton!=null){aiButton.setEnabled(true);aiButton.setText("AI 解卦（需联网）");}}
+    private void cancelRequest(){requestState.invalidate();if(cancellation!=null)cancellation.cancel();cancellation=null;busy=false;if(aiButton!=null){aiButton.setEnabled(true);aiButton.setText(JianYiUi.aiLabel(LiuYaoActivity.this,"AI 解卦（需联网）"));}}
     private void invalidateChart(){if(changingLines)return;keepDraft();cancelRequest();chart="";answer="";record=null;pendingRecordId=null;session=null;followup=null;if(result!=null)result.removeAllViews();if(ai!=null)ai.removeAllViews();}
 
     private void calculate() {
@@ -238,6 +261,8 @@ public final class LiuYaoActivity extends Activity {
         c.addView(text(baseName+"　"+plate.palace+" · "+LiuYaoEngine.stageName(plate.stage)+(firstMoving==0?"":"　→ "+changedName),18,JianYiUi.ACCENT,true));
         c.addView(text("月建 "+plate.monthGanZhi+"　日辰 "+plate.dayGanZhi+"　旬空 "+plate.kong+"\n世爻 "+plate.shi+"　应爻 "+plate.ying+"　"+timeLabel().replace("起卦时间 · ",""),14,JianYiUi.MUTED,false));
         for(int i=5;i>=0;i--) addPlateRow(c,names[i],plate.lines[i]);
+        XiangViews.describe(this,c,MeihuaEngine.fromTrigrams(upper,lower,1).baseCode);
+        if(firstMoving!=0) XiangViews.describe(this,c,MeihuaEngine.fromTrigrams(changedUpper,changedLower,1).baseCode);
         result.addView(c);
         LinearLayout core=card();core.addView(title("判断要点"));
         core.addView(text("用神",14,JianYiUi.MUTED,true));
@@ -399,7 +424,7 @@ public final class LiuYaoActivity extends Activity {
             c.addView(button("同卦新建对话",true,new View.OnClickListener(){public void onClick(View v){try{cancelRequest();session=chatStore.create(AiReadingStore.notebookReference(record.id),record.upper,record.lower,record.moving,"六爻纳甲",record.question,chart,record.question);showAi();}catch(Exception e){Toast.makeText(LiuYaoActivity.this,"新对话未能保存，请重试。",Toast.LENGTH_LONG).show();}}}));
         }else{
             followup=input(session.history.length()==0?"所问事项或补充背景":"继续追问这条六爻卦例",2);followup.setFilters(new InputFilter[]{new AiReadingActivity.UnicodeQuestionFilter()});followup.setText(session.draft);c.addView(followup);c.addView(text("问题最多500字，超出部分不会录入；草稿保存在本机。",13,JianYiUi.MUTED,false));
-            aiButton=button(session.history.length()==0?"AI 解卦（需联网）":"发送追问",true,new View.OnClickListener(){public void onClick(View v){requestAi();}});c.addView(aiButton);
+            aiButton=button(session.history.length()==0?JianYiUi.aiLabel(this,"AI 解卦（需联网）"):"发送追问",true,new View.OnClickListener(){public void onClick(View v){requestAi();}});c.addView(aiButton);
         }
         c.addView(actionLink("AI 联网设置 ›",new View.OnClickListener(){public void onClick(View v){keepDraft();AiReadingActivity.settings(LiuYaoActivity.this);}}));
         c.addView(actionLink("查看卦例 ›",new View.OnClickListener(){public void onClick(View v){keepDraft();NotebookActivity.open(LiuYaoActivity.this,record.id);}}));

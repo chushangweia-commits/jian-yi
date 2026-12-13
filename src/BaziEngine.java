@@ -131,7 +131,15 @@ public final class BaziEngine {
         return out;
     }
 
-    private static int[] surfaceCounts(String[] pillars){int[] count=new int[5];String order="木火土金水";for(String x:pillars){count[order.indexOf(ELEMENT[stemIndex(x.substring(0,1))])]++;count[order.indexOf(BRANCH_ELEMENT[branchIndex(x.substring(1))])]++;}return count;}
+    static String surfaceElement(String pillar,int row) {
+        return row==0?ELEMENT[stemIndex(pillar.substring(0,1))]:BRANCH_ELEMENT[branchIndex(pillar.substring(1))];
+    }
+    static int[] surfaceCounts(String[] pillars) {
+        int[] count=new int[5];
+        for(String pillar:pillars)for(int row=0;row<2;row++)
+            count["木火土金水".indexOf(surfaceElement(pillar,row))]++;
+        return count;
+    }
     private static String join(List<String> rows,String separator){StringBuilder out=new StringBuilder();for(String row:rows){if(out.length()>0)out.append(separator);out.append(row);}return out.toString();}
     private static String theme(String god){if("比肩".equals(god))return "可以从独立做决定与和别人协作之间如何取舍开始。";if("劫财".equals(god))return "可以从与人合作时如何分工、分配资源开始。";if("食神".equals(god))return "可以从怎样运用自己的技能、安排工作节奏开始。";if("伤官".equals(god))return "可以从提出新想法时，怎样兼顾表达与规则开始。";if("正财".equals(god))return "可以从如何安排日常工作、时间和已有资源开始。";if("偏财".equals(god))return "可以从面对新机会时，如何比较收益、成本和风险开始。";if("正官".equals(god))return "可以从如何承担责任、安排长期目标和规则开始。";if("七杀".equals(god))return "可以从面对压力时，如何分清轻重、安排下一步开始。";if("正印".equals(god))return "可以从怎样学习新知识、获得他人支持开始。";return "可以从怎样筛选信息、建立适合自己的学习方法开始。";}
     private static String themeQuestion(String god){if("比肩".equals(god)||"劫财".equals(god))return "面对目前的合作，我该怎样考虑分工和边界？";if("食神".equals(god)||"伤官".equals(god))return "我想发挥已有技能或新想法，可以先从哪一步做起？";if("正财".equals(god)||"偏财".equals(god))return "面对眼前的工作或机会，我应如何安排时间与资源？";if("正官".equals(god)||"七杀".equals(god))return "面对目前的责任或压力，我该如何安排下一步？";return "我想提升一项能力，该怎样选择学习方法和支持？";}

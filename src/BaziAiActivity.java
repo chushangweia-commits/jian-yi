@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 
 /** Optional online explanation for one immutable manual Bazi chart. */
 public final class BaziAiActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private static final int MAX_ROUNDS=8;private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout content;private ScrollView scroll;private View newestAnswer;private EditText input;private TextView status,counter;private Button send;private BaziEngine.Chart chart;private List<BaziEngine.Rule> rules;private JSONArray history=new JSONArray();private JSONObject luckData;private boolean busy;private int generation;private DeepSeekClient.Cancellation cancellation;private String source,gender,birthplace;private String draft="",mode="chat",pendingSuggestion="";private boolean historyLoadFailed;
     public static void open(Activity activity, BaziEngine.Chart chart, String source, String gender,
@@ -147,7 +148,7 @@ public final class BaziAiActivity extends Activity {
 
     }
     private void showRules(){keepDraft();mode="rules";page();content.addView(heading("命盘与参考资料", 29));content.addView(text("这里展示当前命盘及可供参考的资料，不能视为对 AI 回答每句话的逐条核验。旧回答可能使用过不同版本的资料。",14,false));content.addView(text(chart.summary(),15,true));if(luckData!=null&&luckData.optBoolean("available")){LinearLayout lc=card("本机起运与大运");lc.addView(text(luckDisplay(),14,false));content.addView(lc);}content.addView(text("目前未计算流年；大运和原局之间的完整关系也尚未由本机核定。",13,false));for(BaziEngine.Rule r:rules){LinearLayout c=card(r.id+" · "+r.title);c.addView(text(r.text,15,false));c.addView(text("出处："+r.source,12,false));content.addView(c);}content.addView(button("返回白话解读",true,new View.OnClickListener(){public void onClick(View v){show();}}));}
-    private void send(){if(busy)return;final String q=input.getText().toString().trim();if(q.length()==0||count(q)>500){status.setText("请填写1至500字的问题。");return;}if(!AiSettings.hasKey(this)){status.setText("请点击上方“AI 设置”保存 API Key；当前输入会保留。");return;}keepDraft();
+    private void send(){if(busy)return;final String q=input.getText().toString().trim();if(q.length()==0||count(q)>500){status.setText("请填写1至500字的问题。");return;}if(!AiSettings.hasKey(this)){keepDraft();status.setText("AI 解读尚未开启。设置完成后返回，当前输入会保留。");AiReadingActivity.settings(this);return;}keepDraft();
         final BaziReading reading;
         try {
             loadLuckData();

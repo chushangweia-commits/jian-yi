@@ -1,0 +1,19 @@
+{
+  "apk": "jianyi-2.7.0.apk",
+  "download_url": "https://github.com/chushangweia-commits/jian-yi/releases/download/v2.7.0/jianyi-2.7.0.apk",
+  "application_id": "app.jianyi.yixue",
+  "version_name": "2.7.0",
+  "version_code": 37,
+  "min_sdk": 24,
+  "size": 11618002,
+  "sha256": "ef0941febebef2b264155501b1be4da4c11d78732f99bf6f018689ac09a20a8b",
+  "verified": true,
+  "v1": false,
+  "v2": true,
+  "v3": true,
+  "signer_certificate_sha256": [
+    "745b57567f5499fb78357e4973c2456a449b165f3e6ed9f0f398bd5be4800c79"
+  ],
+  "errors": [],
+  "warnings": []
+}

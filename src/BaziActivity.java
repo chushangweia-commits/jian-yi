@@ -44,8 +44,9 @@ import org.json.JSONObject;
 
 /** First-stage Bazi study and manual four-pillars entry. */
 public final class BaziActivity extends Activity {
-    private static final int SHEET_CARD = 0xfffcf8ef;
-    private static final int LUCK_PAPER = 0xfff1e5d3;
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
+    private static final int SHEET_CARD = 0xffffffff;
+    private static final int LUCK_PAPER = 0xffe9efe8;
     private static final Pattern BIRTH_CAPTION = Pattern.compile(
         "^(?:北京时间|公历) ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})");
     private LinearLayout content;private Spinner[] pillars=new Spinner[4];private final Calendar solar=Calendar.getInstance();private TextView solarPreview;private Spinner gender,dayBoundary,solarMode;private EditText birthplace,dateInput,longitude;
@@ -59,7 +60,7 @@ public final class BaziActivity extends Activity {
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setBackgroundColor(JianYiUi.PAPER);
         frame.setFitsSystemWindows(true);
-        frame.addView(bookHeader(this, title, view -> onBackPressed()));
+        if (!"home".equals(screen)) frame.addView(bookHeader(this, title, view -> onBackPressed()));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -77,13 +78,13 @@ public final class BaziActivity extends Activity {
         screen = "home";
         resultFromArchive = false;
         page("八字研习");
-        content.addView(heading("八字", 34));
-        content.addView(muted("从出生时间排出四柱，查看起运与大运。", 15));
-        content.addView(button("新建排盘 · 填写出生时间", true, view -> showSolarEntry()));
-        if(hasLast()){try{final BaziEngine.Chart last=lastChart();LinearLayout recent=card("最近命盘");recent.addView(text(last.summary(),16,true));recent.addView(text(lastSource(),13,false));recent.addView(button("继续查看",true,new View.OnClickListener(){public void onClick(View v){openLast("plain");}}));content.addView(recent);}catch(Exception ignored){}}
-        content.addView(button("查看已保存的命盘",false,new View.OnClickListener(){public void onClick(View v){showArchive();}}));
-        LinearLayout p=card("其他录入方式");p.addView(text("已有核对过的完整四柱时，可手动录入；手动四柱暂不能计算大运。",14,false));p.addView(button("手动录入四柱",false,new View.OnClickListener(){public void onClick(View v){showEntry();}}));content.addView(p);
+        content.addView(Ink.heading(this,"八字","查干支",v->MeihuaReferenceActivity.open(this,"干支")));
         content.addView(fourPillarGuide());
+        XiangViews.add(content,Ink.action(this,Ink.DATE,"新建排盘 · 填写出生时间",true,v->showSolarEntry()),13);
+        if(hasLast()){try{final BaziEngine.Chart last=lastChart();LinearLayout recent=card("最近命盘");recent.addView(text(last.summary(),16,true));recent.addView(text(lastSource(),13,false));recent.addView(button("继续查看",true,new View.OnClickListener(){public void onClick(View v){openLast("plain");}}));content.addView(recent);}catch(Exception ignored){}}
+        content.addView(Ink.item(this,Ink.MARK,"查看已保存的命盘","",v->showArchive()));
+        LinearLayout p=card("其他录入方式");p.addView(text("已有核对过的完整四柱时，可手动录入；手动四柱暂不能计算大运。",14,false));p.addView(button("手动录入四柱",false,new View.OnClickListener(){public void onClick(View v){showEntry();}}));content.addView(p);
+
         LinearLayout reading=card("解读");reading.addView(text("围绕工作、沟通或生活中的具体问题，结合四柱与《子平真诠》研习。",14,false));Button readLast=button("解读最近命盘",hasLast(),new View.OnClickListener(){public void onClick(View v){openLast("ai");}});readLast.setEnabled(hasLast());reading.addView(readLast);content.addView(reading);
         LinearLayout professional=card("专业盘");professional.addView(text("查看四柱、十神、藏干、月令与本轮规则依据；专业信息与白话结论分开呈现。",14,false));professional.addView(button("查看最近专业盘",false,new View.OnClickListener(){public void onClick(View v){openLast("pro");}}));content.addView(professional);
         LinearLayout study=card("八字学堂");study.addView(text("图解五行、天干阴阳、十神来源、四柱位置与月令入口。",14,false));study.addView(button("开始图解学习",false,new View.OnClickListener(){public void onClick(View v){showLessons();}}));content.addView(study);
@@ -98,6 +99,8 @@ public final class BaziActivity extends Activity {
         content.addView(button("进入公历排盘",true,new View.OnClickListener(){public void onClick(View v){showSolarEntry();}}));
     }
     private void lesson(String title,String body,String memory){LinearLayout c=card(title);c.addView(text(body,15,false));TextView m=text(memory,14,true);m.setTextColor(JianYiUi.ACCENT);c.addView(m);content.addView(c);}
+    private TextView dateNotice,timeNotice;
+    private boolean syncingDate;
     private void showSolarEntry(){showSolarEntry("","","");}
     private void showSolarEntry(String savedSource,String savedGender,String savedPlace){entryFromResult=savedSource!=null&&!savedSource.isEmpty()&&shownChart!=null;screen="entry";page("公历出生时间");
         java.util.regex.Matcher saved=java.util.regex.Pattern.compile("(?:北京时间|公历)\\s*(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{2}):(\\d{2})").matcher(savedSource==null?"":savedSource);
@@ -106,9 +109,30 @@ public final class BaziActivity extends Activity {
         if(!restored){solar.set(1990,0,1,8,0);}
         dayBoundary=null;solarMode=null;longitude=null;dateInput=null;
         content.addView(text("填写公历出生资料，先查看命盘；想看起运和大运，请在下方选择性别。默认使用北京时间。",15,false));
-        LinearLayout pick=card("出生日期和时间");dateInput=new EditText(this);bookInput(dateInput);dateInput.setSingleLine(true);dateInput.setSelectAllOnFocus(true);dateInput.setInputType(android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_DATE);dateInput.setHint("例如 1992-08-20");pick.addView(dateInput,new LinearLayout.LayoutParams(-1,dp(56)));pick.addView(button("确认输入日期",false,new View.OnClickListener(){public void onClick(View v){applyTypedDate();}}));
-        pick.addView(button("也可以打开日历选择",false,new View.OnClickListener(){public void onClick(View v){new DatePickerDialog(BaziActivity.this,new DatePickerDialog.OnDateSetListener(){public void onDateSet(DatePicker d,int y,int m,int day){solar.set(Calendar.DAY_OF_MONTH,1);solar.set(y,m,day);syncDateInput();updateSolarPreview();}},solar.get(Calendar.YEAR),solar.get(Calendar.MONTH),solar.get(Calendar.DAY_OF_MONTH)).show();}}));
-        timeButton=button("选择出生时分",false,new View.OnClickListener(){public void onClick(View v){new TimePickerDialog(BaziActivity.this,new TimePickerDialog.OnTimeSetListener(){public void onTimeSet(TimePicker t,int h,int m){solar.set(Calendar.HOUR_OF_DAY,h);solar.set(Calendar.MINUTE,m);timeConfirmed=true;timeButton.setText(String.format(Locale.CHINA,"出生时间 %02d:%02d · 点击修改",h,m));updateSolarPreview();}},solar.get(Calendar.HOUR_OF_DAY),solar.get(Calendar.MINUTE),true).show();}});if(restored)timeButton.setText(String.format(Locale.CHINA,"出生时间 %02d:%02d · 点击修改",solar.get(Calendar.HOUR_OF_DAY),solar.get(Calendar.MINUTE)));pick.addView(timeButton);
+        LinearLayout pick=card("出生日期和时间");
+        LinearLayout dateRow=XiangViews.row(this);
+        dateInput=new EditText(this);bookInput(dateInput);
+        dateInput.setSingleLine(true);dateInput.setSelectAllOnFocus(true);
+        dateInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        dateInput.setRawInputType(android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_DATE);
+        dateInput.setHint("如 19920820");
+        dateInput.setContentDescription("公历出生日期，支持八位数字");
+        dateRow.addView(dateInput,new LinearLayout.LayoutParams(0,dp(56),1));
+        Button calendar=button("日历",false,v->new DatePickerDialog(this,(d,y,m,day)->{
+            solar.set(Calendar.DAY_OF_MONTH,1);solar.set(y,m,day);
+            syncDateInput();dateStatus("",false);updateSolarPreview();
+        },solar.get(Calendar.YEAR),solar.get(Calendar.MONTH),solar.get(Calendar.DAY_OF_MONTH)).show());
+        calendar.setPadding(dp(6),dp(4),dp(6),dp(4));
+        LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(dp(70),dp(54));box.leftMargin=dp(8);
+        dateRow.addView(calendar,box);
+        pick.addView(dateRow);
+        dateNotice=text("输入八位数字或 1992-08-20",13,false);
+        dateNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pick.addView(dateNotice);
+        timeNotice=text("",14,true);
+        timeNotice.setVisibility(View.GONE);
+        timeNotice.setTextColor(0xffa23e28);
+        timeButton=button("选择出生时分",false,new View.OnClickListener(){public void onClick(View v){new TimePickerDialog(BaziActivity.this,new TimePickerDialog.OnTimeSetListener(){public void onTimeSet(TimePicker t,int h,int m){solar.set(Calendar.HOUR_OF_DAY,h);solar.set(Calendar.MINUTE,m);timeConfirmed=true;timeNotice.setVisibility(View.GONE);timeButton.setText(String.format(Locale.CHINA,"出生时间 %02d:%02d · 点击修改",h,m));updateSolarPreview();}},solar.get(Calendar.HOUR_OF_DAY),solar.get(Calendar.MINUTE),true).show();}});if(restored)timeButton.setText(String.format(Locale.CHINA,"出生时间 %02d:%02d · 点击修改",solar.get(Calendar.HOUR_OF_DAY),solar.get(Calendar.MINUTE)));pick.addView(timeButton);pick.addView(timeNotice);
         pick.addView(button("不确定出生时间怎么办？",false,new View.OnClickListener(){public void onClick(View v){JianYiUi.showDialog(BaziActivity.this,JianYiUi.dialogBuilder(BaziActivity.this).setTitle("出生时间不确定").setMessage("时柱和起运时间会受到出生时分影响，目前需要确认具体时间后才能生成完整命盘。建议先向家人或出生证明核实，再回来填写。\n\n如果你已经有其他工具核对过的完整四柱，也可以在本页选择“改用手动四柱”；手动盘暂不能计算大运。").setPositiveButton("知道了",null).create());}}));content.addView(pick);
         LinearLayout genderCard=card("是否排起运和大运");genderCard.addView(text("选择性别用于按本版传统排运规则确定顺逆，不改变原局四柱。也可以暂不排大运。",14,false));gender=new Spinner(this);gender.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"性别不指定（不排大运）","男","女"}));genderCard.addView(gender,new LinearLayout.LayoutParams(-1,dp(52)));content.addView(genderCard);
         solarPreview=text("",15,true);LinearLayout preview=card("排盘前确认");preview.addView(solarPreview);content.addView(preview);
@@ -130,16 +154,69 @@ public final class BaziActivity extends Activity {
         if("男".equals(savedGender))gender.setSelection(1);else if("女".equals(savedGender))gender.setSelection(2);
         if(savedPlace!=null)birthplace.setText(savedPlace);
         if(BaziInputContext.timeBasis(savedSource).equals("apparent_solar")){java.util.regex.Matcher lm=java.util.regex.Pattern.compile("经度\\s*(-?\\d+(?:\\.\\d+)?)").matcher(savedSource);if(lm.find()){longitude.setText(lm.group(1));solarMode.setSelection(1);}}
-        content.addView(button("改用手动四柱",false,new View.OnClickListener(){public void onClick(View v){showEntry();}}));if(restored)syncDateInput();else dateInput.setText("");updateSolarPreview();dateInput.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){String current=String.format(Locale.CHINA,"%04d-%02d-%02d",solar.get(Calendar.YEAR),solar.get(Calendar.MONTH)+1,solar.get(Calendar.DAY_OF_MONTH));if(!current.equals(s.toString()))solarPreview.setText("日期已修改。点击“确认输入日期”刷新预览；点击排盘时也会自动确认。");}public void afterTextChanged(android.text.Editable e){}});
+        content.addView(button("改用手动四柱",false,new View.OnClickListener(){public void onClick(View v){showEntry();}}));if(restored)syncDateInput();else dateInput.setText("");updateSolarPreview();
+        dateInput.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable e){
+                if(!syncingDate)applyDate(false);
+            }
+        });
     }
-    private void syncDateInput(){if(dateInput!=null)dateInput.setText(String.format(Locale.CHINA,"%04d-%02d-%02d",solar.get(Calendar.YEAR),solar.get(Calendar.MONTH)+1,solar.get(Calendar.DAY_OF_MONTH)));}
-    private boolean applyDate(boolean notify){try{String raw=dateInput.getText().toString().trim();String[] p=raw.split("[-/.]");if(p.length!=3)throw new IllegalArgumentException();int y=Integer.parseInt(p[0]),m=Integer.parseInt(p[1]),d=Integer.parseInt(p[2]);if(y<1900||y>2100)throw new IllegalArgumentException();Calendar check=(Calendar)solar.clone();check.setLenient(false);check.set(Calendar.DAY_OF_MONTH,1);check.set(Calendar.YEAR,y);check.set(Calendar.MONTH,m-1);check.set(Calendar.DAY_OF_MONTH,d);check.getTime();solar.set(Calendar.DAY_OF_MONTH,1);solar.set(y,m-1,d);syncDateInput();updateSolarPreview();if(notify)android.widget.Toast.makeText(this,"日期已应用",android.widget.Toast.LENGTH_SHORT).show();return true;}catch(Exception e){android.widget.Toast.makeText(this,"请输入1900至2100年的有效日期，例如 1992-08-20。",android.widget.Toast.LENGTH_LONG).show();return false;}}
-    private void applyTypedDate(){applyDate(true);}
+    private void dateStatus(String note,boolean error){
+        dateNotice.setText(note);dateNotice.setTextColor(error?0xffa23e28:JianYiUi.BOOK_MUTED);
+        dateNotice.setVisibility(note.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    private void syncDateInput(){
+        if(dateInput==null)return;
+        String next=String.format(Locale.CHINA,"%04d-%02d-%02d",solar.get(Calendar.YEAR),solar.get(Calendar.MONTH)+1,solar.get(Calendar.DAY_OF_MONTH));
+        if(next.equals(dateInput.getText().toString()))return;
+        syncingDate=true;
+        try{dateInput.setText(next);dateInput.setSelection(dateInput.length());}
+        finally{syncingDate=false;}
+    }
+    static int[] parseDate(String input){
+        String s=input.trim();
+        if(s.matches("[0-9]{8}"))s=s.substring(0,4)+"-"+s.substring(4,6)+"-"+s.substring(6);
+        if(!s.matches("[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}"))throw new IllegalArgumentException("请填完整日期，例如 19920820 或 1992-08-20。");
+        String[] p=s.split("[-/.]");
+        int y=Integer.parseInt(p[0]),m=Integer.parseInt(p[1]),d=Integer.parseInt(p[2]);
+        if(y<1900||y>2100)throw new IllegalArgumentException("年份应在 1900 至 2100 年之间。");
+        if(m<1||m>12)throw new IllegalArgumentException("月份应在 1 至 12 之间。");
+        Calendar check=new java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
+        check.clear();check.setLenient(false);
+        check.set(y,m-1,1,12,0);
+        int last=check.getActualMaximum(Calendar.DAY_OF_MONTH);
+        if(d<1||d>last)throw new IllegalArgumentException(y+" 年 "+m+" 月有 "+last+" 天，请填写 1 至 "+last+" 日。");
+        check.set(Calendar.DAY_OF_MONTH,d);check.getTimeInMillis();
+        return new int[]{y,m,d};
+    }
+    private boolean applyDate(boolean submit){
+        String raw=dateInput.getText().toString().trim();
+        boolean complete=raw.matches("[0-9]{8}|[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{2}");
+        if(!submit&&!complete&&raw.length()<10&&raw.matches("[0-9./-]*")){
+            dateStatus("输入八位数字或 1992-08-20",false);
+            solarPreview.setText("请补全公历出生日期。");return false;
+        }
+        try{
+            int[] date=parseDate(raw);
+            solar.set(Calendar.DAY_OF_MONTH,1);
+            solar.set(date[0],date[1]-1,date[2]);
+            syncDateInput();dateStatus("",false);updateSolarPreview();return true;
+        }catch(IllegalArgumentException error){
+            dateStatus(error.getMessage(),true);
+            solarPreview.setText("请修正上方的出生日期。");
+            if(submit){dateInput.requestFocus();dateInput.requestRectangleOnScreen(new android.graphics.Rect(0,0,dateInput.getWidth(),dp(105)));}
+            return false;
+        }
+    }
     private int sect(){return dayBoundary!=null&&dayBoundary.getSelectedItemPosition()==1?1:2;}
     private String boundaryLabel(){return sect()==1?"子初换日（23:00换日）":"晚子时按当天（23:00不换日）";}
     private BaziEngine.SolarAdjustment adjustment(){if(solarMode==null||solarMode.getSelectedItemPosition()==0)return null;return BaziEngine.solarTime(solar.get(Calendar.YEAR),solar.get(Calendar.MONTH)+1,solar.get(Calendar.DAY_OF_MONTH),solar.get(Calendar.HOUR_OF_DAY),solar.get(Calendar.MINUTE),Double.parseDouble(longitude.getText().toString().trim()));}
-    private void updateSolarPreview(){if(solarPreview==null)return;try{int y=solar.get(Calendar.YEAR),m=solar.get(Calendar.MONTH)+1,d=solar.get(Calendar.DAY_OF_MONTH),h=solar.get(Calendar.HOUR_OF_DAY),minute=solar.get(Calendar.MINUTE);if(dateInput!=null&&!String.format(Locale.CHINA,"%04d-%02d-%02d",y,m,d).equals(dateInput.getText().toString())){solarPreview.setText("请填写出生日期并应用；点击排盘时也会自动应用。");return;}if(!timeConfirmed){solarPreview.setText("日期已选择，请确认出生时分后查看四柱预览。");return;}BaziEngine.SolarAdjustment a=adjustment();BaziEngine.Chart c=BaziEngine.fromSolarAdjusted(y,m,d,h,minute,sect(),a);String adjust=a==null?"\n使用北京时间":"\n"+a.detail();solarPreview.setText(String.format(Locale.CHINA,"北京时间 %04d-%02d-%02d %02d:%02d%s\n四柱预览　%s　%s　%s　%s\n换日　%s",y,m,d,h,minute,adjust,c.pillars[0],c.pillars[1],c.pillars[2],c.pillars[3],boundaryLabel()));}catch(Exception e){solarPreview.setText("请填写有效出生地经度（-180 至 180），再查看校时预览。");}}
-    private void showSolarChart(){if(!applyDate(false))return;if(!timeConfirmed){android.widget.Toast.makeText(this,"请先选择并确认出生时分。",android.widget.Toast.LENGTH_LONG).show();return;}try{int y=solar.get(Calendar.YEAR),m=solar.get(Calendar.MONTH)+1,d=solar.get(Calendar.DAY_OF_MONTH),h=solar.get(Calendar.HOUR_OF_DAY),minute=solar.get(Calendar.MINUTE);BaziEngine.SolarAdjustment a=adjustment();String source=String.format(Locale.CHINA,"北京时间 %04d-%02d-%02d %02d:%02d · %s · 年月按北京时间节气，日时按所选时间 · %s",y,m,d,h,minute,a==null?"未校正真太阳时":a.detail(),boundaryLabel());String g=String.valueOf(gender.getSelectedItem()),fortune="";if(gender.getSelectedItemPosition()>0)fortune=BaziEngine.fortune(y,m,d,h,minute,gender.getSelectedItemPosition()==1?1:0,sect()).text();renderChart(BaziEngine.fromSolarAdjusted(y,m,d,h,minute,sect(),a),source,g,birthplace.getText().toString().trim(),fortune);}catch(Exception e){android.widget.Toast.makeText(this,"排盘未完成，请检查日期、时间和经度。",android.widget.Toast.LENGTH_LONG).show();}}
+    private void updateSolarPreview(){if(solarPreview==null)return;try{int y=solar.get(Calendar.YEAR),m=solar.get(Calendar.MONTH)+1,d=solar.get(Calendar.DAY_OF_MONTH),h=solar.get(Calendar.HOUR_OF_DAY),minute=solar.get(Calendar.MINUTE);if(dateInput!=null&&!String.format(Locale.CHINA,"%04d-%02d-%02d",y,m,d).equals(dateInput.getText().toString())){solarPreview.setText("填写公历出生日期和时分后，这里会显示四柱。");return;}if(!timeConfirmed){solarPreview.setText("日期已选择，请确认出生时分后查看四柱预览。");return;}BaziEngine.SolarAdjustment a=adjustment();BaziEngine.Chart c=BaziEngine.fromSolarAdjusted(y,m,d,h,minute,sect(),a);String adjust=a==null?"\n使用北京时间":"\n"+a.detail();solarPreview.setText(String.format(Locale.CHINA,"北京时间 %04d-%02d-%02d %02d:%02d%s\n四柱预览　%s　%s　%s　%s\n换日　%s",y,m,d,h,minute,adjust,c.pillars[0],c.pillars[1],c.pillars[2],c.pillars[3],boundaryLabel()));}catch(Exception e){solarPreview.setText("请填写有效出生地经度（-180 至 180），再查看校时预览。");}}
+    private void showSolarChart(){if(!applyDate(true))return;if(!timeConfirmed){
+            timeNotice.setText("请先选择出生时分");timeNotice.setVisibility(View.VISIBLE);
+            timeNotice.post(()->timeNotice.requestRectangleOnScreen(new android.graphics.Rect(0,0,timeNotice.getWidth(),timeNotice.getHeight())));return;}try{int y=solar.get(Calendar.YEAR),m=solar.get(Calendar.MONTH)+1,d=solar.get(Calendar.DAY_OF_MONTH),h=solar.get(Calendar.HOUR_OF_DAY),minute=solar.get(Calendar.MINUTE);BaziEngine.SolarAdjustment a=adjustment();String source=String.format(Locale.CHINA,"北京时间 %04d-%02d-%02d %02d:%02d · %s · 年月按北京时间节气，日时按所选时间 · %s",y,m,d,h,minute,a==null?"未校正真太阳时":a.detail(),boundaryLabel());String g=String.valueOf(gender.getSelectedItem()),fortune="";if(gender.getSelectedItemPosition()>0)fortune=BaziEngine.fortune(y,m,d,h,minute,gender.getSelectedItemPosition()==1?1:0,sect()).text();renderChart(BaziEngine.fromSolarAdjusted(y,m,d,h,minute,sect(),a),source,g,birthplace.getText().toString().trim(),fortune);}catch(Exception e){android.widget.Toast.makeText(this,"排盘未完成，请检查日期、时间和经度。",android.widget.Toast.LENGTH_LONG).show();}}
     private void showEntry(){screen="manual";page("手动四柱录入");content.addView(text("按年、月、日、时依次选择已核对的四柱；本功能用于研习，不会反推出生时间。",15,false));
         String[] labels={"年柱","月柱","日柱","时柱"};String[] cycle=BaziEngine.cycle();
         for(int i=0;i<4;i++){LinearLayout row=card(labels[i]);Spinner s=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,cycle);s.setAdapter(adapter);s.setSelection(new int[]{0,2,4,6}[i]);pillars[i]=s;row.addView(s,new LinearLayout.LayoutParams(-1,dp(52)));content.addView(row);}
@@ -173,13 +250,7 @@ public final class BaziActivity extends Activity {
         }
 
         LinearLayout plate = card("你的四柱");
-        LinearLayout pillarsRow = new LinearLayout(this);
-        String[] names = {"年柱", "月柱", "日柱", "时柱"};
-        for (int i = 0; i < 4; i++) {
-            pillarsRow.addView(pillarCell(names[i], chart.pillars[i], i == 2), pillarWeight(i));
-        }
-        plate.addView(pillarsRow);
-        plate.addView(muted("每柱上方是天干，下方是地支。日柱的天干“" + chart.dayMaster + "”叫日主。", 14));
+        addPillarMap(plate,chart,false);
         plate.addView(button("查看四柱与专业依据", false, view -> {
             try {
                 showProfessional(chart, source, genderValue, place, fortune);
@@ -188,7 +259,7 @@ public final class BaziActivity extends Activity {
             }
         }));
         content.addView(plate);
-        content.addView(button("问 AI 一个具体问题", !luckData.optBoolean("available"),
+        content.addView(button(JianYiUi.aiLabel(this, "问 AI 一个具体问题"), !luckData.optBoolean("available"),
             view -> BaziAiActivity.open(this, chart, source, genderValue, place)));
 
         LinearLayout clues = card("从哪里看起");
@@ -197,8 +268,9 @@ public final class BaziActivity extends Activity {
             TextView label = text(insight.title, 15, true);
             label.setTextColor(JianYiUi.SEAL);
             clues.addView(label);
+            if("elements".equals(insight.id))addPillarMap(clues,chart,true);
             clues.addView(text(insight.summary, 15, false));
-            clues.addView(muted(insight.meaning, 14));
+            if(!"elements".equals(insight.id))clues.addView(muted(insight.meaning, 14));
         }
         LinearLayout evidence = new LinearLayout(this);
         evidence.setOrientation(LinearLayout.VERTICAL);
@@ -358,7 +430,7 @@ public final class BaziActivity extends Activity {
             target.addView(muted("运干“" + ganzhi.substring(0, 1) + "”相对日主是" + tenGod
                 + "。可从" + plainTheme(tenGod) + "切入提问。", 14));
         }
-        target.addView(button("问 AI 这一运", true,
+        target.addView(button(JianYiUi.aiLabel(this, "问 AI 这一运"), true,
             view -> BaziAiActivity.openStage(this, chart, source, gender, place, cycle.optInt("index"))));
     }
 
@@ -438,18 +510,120 @@ public final class BaziActivity extends Activity {
     /** A small diagram uses ordinary text views so it remains selectable by accessibility services. */
     private LinearLayout fourPillarGuide(){
         LinearLayout c=card("一图认识四柱");
-        c.addView(text("出生的年、月、日、时，各用一组干支表示。",14,false));
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(muted("示例  ·  2024 年 2 月 4 日 17 时，北京时间",13));
         String[] names={"年柱","月柱","日柱","时柱"};
-        for(int i=0;i<4;i++)row.addView(pillarCell(names[i],null,i==2),pillarWeight(i));
-        c.addView(row);c.addView(text("每柱上下两个字，合称八字；日柱上方的字叫日主。",13,false));return c;
+        String[] pairs=BaziEngine.fromSolar(2024,2,4,17,0,2).pillars;
+        String[] hints={"这里以立春为界。这一刻已经过了立春，进入新的一年。",
+            "月柱按节气分月。立春到惊蛰之间，月支是寅。",
+            "日柱上面是日干，又叫日主。读十神时，用它和其他干支比较。",
+            "十七时进入酉时。时支随时辰定，时干要结合日干来看。"};
+        LinearLayout line=XiangViews.row(this);
+        TextView detail=XiangViews.type(this,"",15,JianYiUi.INK,false);
+        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        java.util.function.IntConsumer focus=i -> {
+            for(int j=0;j<4;j++) {
+                View item=line.getChildAt(j);
+                item.setSelected(i==j);
+                item.setBackground(JianYiUi.rounded(this,i==j ? XiangViews.TEA : JianYiUi.PAPER,
+                    i==j ? JianYiUi.ACCENT : 0,13));
+            }
+            detail.setText(names[i]+" · "+pairs[i]+"　"+hints[i]);
+            if(detail.isAttachedToWindow()) JianYiUi.enter(detail);
+        };
+        for(int i=0;i<4;i++) {
+            final int index=i;
+            LinearLayout item=XiangViews.col(this);
+            item.setGravity(Gravity.CENTER);
+            XiangViews.pad(item,1,10);
+            item.addView(XiangViews.type(this,names[i],13,JianYiUi.MUTED,true));
+            item.addView(XiangViews.type(this,pairs[i].substring(0,1),25,i==2?XiangViews.COPPER:JianYiUi.INK,true));
+            item.addView(XiangViews.type(this,pairs[i].substring(1),25,JianYiUi.INK,true));
+            item.addView(XiangViews.type(this,i==2?"日主在上":"干 / 支",11,JianYiUi.MUTED,false));
+            for (int k=0;k<item.getChildCount();k++)
+                ((TextView)item.getChildAt(k)).setGravity(Gravity.CENTER);
+            XiangViews.link(item,names[i]+" "+pairs[i]+"，查看说明",v -> focus.accept(index));
+            XiangViews.across(line,item,i==0 ? 0 : 6);
+        }
+        XiangViews.add(c,line,10);
+        XiangViews.add(c,detail,10);
+        focus.accept(2);
+        return c;
     }
     private LinearLayout.LayoutParams pillarWeight(int index){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.topMargin=dp(8);p.bottomMargin=dp(8);if(index>0)p.leftMargin=dp(4);return p;
     }
+    private void addPillarMap(LinearLayout parent,BaziEngine.Chart chart,boolean compact){
+        LinearLayout row=XiangViews.row(this);
+        String[] names={"年柱","月柱","日柱","时柱"};
+        TextView[] chars=new TextView[8],keys=new TextView[5];
+        int[] counts=BaziEngine.surfaceCounts(chart.pillars);
+        String order="木火土金水";
+        LinearLayout options=XiangViews.row(this);
+        TextView note=XiangViews.type(this,"",14,JianYiUi.BOOK_INK,false);
+        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        TextView month=XiangViews.chip(this,"月支",false,v->{});
+        TextView master=XiangViews.chip(this,"日主",false,v->{});
+        java.util.function.IntConsumer show=target->{
+            boolean byElement=target>=8;
+            StringBuilder matches=new StringBuilder();
+            for(int i=0;i<8;i++){
+                String z=chart.pillars[i/2],part=BaziEngine.surfaceElement(z,i%2);
+                boolean on=byElement?order.indexOf(part)==target-8:i==target;
+                TextView ch=chars[i];
+                ch.setSelected(on);
+                ch.setBackground(on?JianYiUi.rounded(this,XiangViews.OCHRE,XiangViews.COPPER,24):null);
+                ch.setTextColor(on?XiangViews.COPPER:JianYiUi.INK);
+                if(on){
+                    if(ch.isAttachedToWindow())JianYiUi.enter(ch);
+                    if(matches.length()>0)matches.append("、");
+                    matches.append(names[i/2].charAt(0)).append(i%2==0?"干":"支").append(z.charAt(i%2));
+                }
+            }
+            for(int i=0;i<5;i++)XiangViews.highlight(keys[i],target==8+i);
+            XiangViews.highlight(month,target==3);XiangViews.highlight(master,target==4);
+            if(byElement){
+                int index=target-8;
+                note.setText(order.charAt(index)+" · "+counts[index]+" 处   "+(matches.length()==0?"表层未见":matches)+"\n只数四干和四支的主五行，藏干不另计。");
+            }else{
+                String element=BaziEngine.surfaceElement(chart.pillars[target/2],target%2);
+                note.setText(matches+"属"+element+"。"+(target==3?"月柱下方是月支，本气为"+chart.monthMain+"。":target==4?"日柱上方是日主，以此为参照看十神。":"上排为天干，下排为地支。"));
+            }
+        };
+        for(int i=0;i<4;i++){
+            LinearLayout cell=pillarCell(names[i],chart.pillars[i],i==2);
+            cell.setContentDescription(null);
+            cell.getChildAt(3).setVisibility(View.GONE);
+            if(compact)cell.setPadding(0,dp(3),0,dp(3));
+            for(int j=0;j<2;j++){
+                final int index=i*2+j;
+                TextView t=chars[index]=(TextView)cell.getChildAt(1+j);
+                int size=dp(compact?38:44);
+                t.setLayoutParams(new LinearLayout.LayoutParams(size,size));
+                t.setTextSize(compact?19:23);t.setPadding(0,0,0,0);
+                XiangViews.link(t,names[i]+(j==0?"天干":"地支")+t.getText(),v->show.accept(index));
+            }
+            row.addView(cell,pillarWeight(i));
+        }
+        XiangViews.add(parent,row,4);
+        LinearLayout labels=XiangViews.row(this);
+        month.setOnClickListener(v->show.accept(3));master.setOnClickListener(v->show.accept(4));
+        XiangViews.across(labels,month,0);XiangViews.across(labels,master,6);
+        XiangViews.add(parent,labels,7);
+        int most=0;
+        for(int i=0;i<5;i++){
+            final int n=i;
+            keys[i]=XiangViews.chip(this,order.substring(i,i+1)+" "+counts[i],false,v->show.accept(n+8));
+            XiangViews.pad(keys[i],1,5);
+            XiangViews.across(options,keys[i],i==0?0:4);
+            if(counts[i]>counts[most])most=i;
+        }
+        XiangViews.add(parent,options,5);XiangViews.add(parent,note,9);
+        show.accept(compact?8+most:4);
+    }
+
     private LinearLayout pillarCell(String label,String pair,boolean day){
         LinearLayout cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(8),dp(2),dp(8));
-        android.graphics.drawable.GradientDrawable paper=new android.graphics.drawable.GradientDrawable();paper.setColor(day?0xfff5e7dc:SHEET_CARD);paper.setCornerRadius(dp(2));paper.setStroke(dp(1),day?0xffbe8a79:JianYiUi.PAPER_LINE);cell.setBackground(paper);
+        android.graphics.drawable.GradientDrawable paper=new android.graphics.drawable.GradientDrawable();paper.setColor(day?0xffdbece3:SHEET_CARD);paper.setCornerRadius(dp(11));paper.setStroke(dp(1),day?0xff76a28e:JianYiUi.PAPER_LINE);cell.setBackground(paper);
         TextView heading=text(label,13,true);heading.setGravity(Gravity.CENTER);heading.setTextColor(day?JianYiUi.SEAL:JianYiUi.BOOK_MUTED);cell.addView(heading);
         if(pair!=null&&pair.length()>=2){
             TextView stem=text(pair.substring(0,1),25,true);stem.setGravity(Gravity.CENTER);stem.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);if(day)stem.setTextColor(JianYiUi.SEAL);cell.addView(stem);
@@ -471,7 +645,7 @@ public final class BaziActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(JianYiUi.dp(activity, 14), JianYiUi.dp(activity, 11),
             JianYiUi.dp(activity, 14), JianYiUi.dp(activity, 12));
-        card.setBackground(JianYiUi.rounded(activity, SHEET_CARD, JianYiUi.PAPER_LINE, 4));
+        card.setBackground(JianYiUi.rounded(activity, SHEET_CARD, JianYiUi.PAPER_LINE, 16));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
         size.topMargin = JianYiUi.dp(activity, 10);
         card.setLayoutParams(size);
@@ -485,7 +659,7 @@ public final class BaziActivity extends Activity {
 
     static TextView bookHeading(Activity activity, String title, int size) {
         TextView heading = bookText(activity, title, size, true);
-        heading.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         return heading;
     }
@@ -545,15 +719,6 @@ public final class BaziActivity extends Activity {
         button.setOnClickListener(click);
         button.setPadding(JianYiUi.dp(activity, 10), JianYiUi.dp(activity, 8),
             JianYiUi.dp(activity, 10), JianYiUi.dp(activity, 8));
-        int[] disabled = {-android.R.attr.state_enabled};
-        button.setTextColor(new ColorStateList(new int[][] {disabled, {}},
-            new int[] {0xff777065, primary ? 0xfffff8ee : JianYiUi.SEAL}));
-        StateListDrawable backgrounds = new StateListDrawable();
-        backgrounds.addState(disabled, JianYiUi.rounded(activity, 0xffeee6da, JianYiUi.PAPER_LINE, 4));
-        backgrounds.addState(new int[] {}, JianYiUi.rounded(activity,
-            primary ? JianYiUi.SEAL : SHEET_CARD, JianYiUi.SEAL, 4));
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(primary ? 0x33ffffff : 0x2593382e),
-            backgrounds, JianYiUi.rounded(activity, SHEET_CARD, 0, 4)));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
         size.topMargin = JianYiUi.dp(activity, 8);
         button.setLayoutParams(size);

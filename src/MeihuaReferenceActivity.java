@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 
 /** Local searchable reference, with native reading cards and inert source metadata. */
 public final class MeihuaReferenceActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private static final int READING_PAPER = 0xfffffdf8;
     private static final int READING_LINE = JianYiUi.PAPER_LINE;
     private static final int VERMILION = JianYiUi.SEAL;
@@ -366,11 +367,15 @@ public final class MeihuaReferenceActivity extends Activity {
         fullTextId = "";
         topicId = "";
         fullTextSection = -1;
-        buildPage("梅花进阶", "类象、占法与分析，按主题查阅");
+        buildPage("梅花进阶", "查资料，读原典");
         addNavigation(false);
         ArrayList<JSONObject> matches = matchingTopics();
-        LinearLayout searchPanel = card();
-        searchPanel.addView(heading("找一个知识点", 22));
+        boolean focused = filter.length() != 0 || query.length() != 0 || bookmarksOnly;
+        if (!focused) {
+            content.addView(Ink.item(this,Ink.MAP,"易学小辞典","先看图例，再查原文",v->DiscoverActivity.terms(this)));
+            addContinueReadingCard(content,"");
+        }
+        LinearLayout searchPanel=card();
         search = new EditText(this);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -404,11 +409,7 @@ public final class MeihuaReferenceActivity extends Activity {
             }
         });
         searchPanel.addView(searchActions);
-        searchPanel.addView(caption("离线查找专题、课程、案例、原典、卦解和知识图解。支持常用繁简字；多个词用空格分开。"));
-        addButton(searchPanel, "全部主题", filter.length() == 0, new View.OnClickListener() {
-            @Override public void onClick(View view) { applyFilter(""); }
-        });
-        addButton(searchPanel, bookmarksOnly ? "专题书签 · 已开启（" + bookmarkCount() + "）" : "专题书签（" + bookmarkCount() + "）",
+        weightedButton(searchActions,bookmarksOnly?"已选书签":"书签 "+bookmarkCount(),
             bookmarksOnly, new View.OnClickListener() {
             @Override public void onClick(View view) {
                 bookmarksOnly = !bookmarksOnly;
@@ -421,6 +422,18 @@ public final class MeihuaReferenceActivity extends Activity {
                 scrollToResults();
             }
         });
+        LinearLayout filtersPanel=column();
+        String showLabel=filter.isEmpty()?"展开专题分类  ﹀":"当前分类 · "+groupTitle(filter)+"  ﹀";
+        TextView toggle=XiangViews.chip(this,showLabel,false,v->{
+            boolean show=filtersPanel.getVisibility()!=View.VISIBLE;
+            filtersPanel.setVisibility(show?View.VISIBLE:View.GONE);
+            ((TextView)v).setText(show?"收起专题分类  ︿":showLabel);
+            if(show)JianYiUi.enter(filtersPanel);
+        });
+        XiangViews.add(searchPanel,toggle,6);
+        searchPanel.addView(filtersPanel);
+        filtersPanel.setVisibility(View.GONE);
+        addButton(filtersPanel,"全部主题",filter.isEmpty(),v->applyFilter(""));
         for (int i = 0; i < GROUP_IDS.length; i += 3) {
             LinearLayout filters = row();
             for (int j = i; j < i + 3 && j < GROUP_IDS.length; j++) {
@@ -429,7 +442,7 @@ public final class MeihuaReferenceActivity extends Activity {
                     @Override public void onClick(View view) { applyFilter(id); }
                 });
             }
-            searchPanel.addView(filters);
+            filtersPanel.addView(filters);
         }
         if (query.length() != 0 && filter.length() == 0 && !bookmarksOnly) {
             resultsAnchor = sectionLabel("全库搜索 · " + query);
@@ -442,8 +455,7 @@ public final class MeihuaReferenceActivity extends Activity {
             restoreScroll(position);
             return;
         }
-        boolean focused = filter.length() != 0 || query.length() != 0 || bookmarksOnly;
-        if (!focused) { addContinueReadingCard(content, ""); addLibraryShortcut(); }
+        if(!focused) addLibraryShortcut();
         String scope = filter.length() == 0 ? "全部主题" : groupTitle(filter);
         resultsAnchor = sectionLabel(scope + " · " + matches.size() + " 篇");
         content.addView(resultsAnchor);
@@ -500,9 +512,13 @@ public final class MeihuaReferenceActivity extends Activity {
 
     private void addLibraryShortcut() {
         LinearLayout entry = card();
-        entry.addView(heading("原典书架", 22));
-        entry.addView(caption("13 份原典与分卷 · 按书目阅读、继续上次章节"));
-        entry.addView(caption("打开书架　›"));
+        LinearLayout row=XiangViews.row(this);
+        row.addView(new YaoViews.CaseIcon(this,"书"),dp(48),dp(48));
+        LinearLayout words=column();
+        words.addView(XiangViews.type(this,"原典书架   ›",19,JianYiUi.INK,true));
+        words.addView(caption("13 份原典与分卷"));
+        XiangViews.across(row,words,12);
+        entry.addView(row);
         entry.setClickable(true); entry.setFocusable(true);
         entry.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         entry.setContentDescription("打开原典书架");
@@ -583,8 +599,11 @@ public final class MeihuaReferenceActivity extends Activity {
             String title = sections.getJSONObject(index).optString("title", "第" + (index + 1) + "篇");
             LinearLayout panel = detachedCard();
             panel.addView(caption("上次读到 · 第 " + (index + 1) + " / " + sections.length() + " 篇"));
-            if (!inBook) panel.addView(heading(book.optString("title"), 21));
-            panel.addView(body(title)); panel.addView(caption("继续阅读　›"));
+            if (!inBook) panel.addView(XiangViews.type(this,book.optString("title")+"   ›",18,JianYiUi.ACCENT,true));
+            TextView resume=XiangViews.type(this,title+"   ·   继续阅读",15,JianYiUi.INK,false);
+            resume.setMaxLines(2);
+            resume.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            XiangViews.add(panel,resume,5);
             panel.setClickable(true); panel.setFocusable(true);
             panel.setContentDescription("继续阅读 " + book.optString("title") + " " + title);
             panel.setOnClickListener(new View.OnClickListener() {
@@ -1105,6 +1124,17 @@ public final class MeihuaReferenceActivity extends Activity {
             chapterNumber.setTextColor(VERMILION);
             article.addView(chapterNumber);
             article.addView(heading(section.optString("title", "第" + (index + 1) + "篇"), 27));
+            if("MEIHUA_1".equals(id)&&index>=28&&index<=30){
+                Journey scene=Journey.ALL[index-28];
+                LinearLayout strip=XiangViews.row(this);
+                strip.addView(new XiangViews.Plate(this,65+scene.id,1.5f,12,true),dp(84),dp(57));
+                LinearLayout copy=XiangViews.col(this);
+                copy.addView(XiangViews.type(this,scene.scene,17,JianYiUi.INK,true));
+                XiangViews.add(copy,Ink.meta(this,"从故事开始推演  ›"),4);
+                XiangViews.across(strip,copy,11);
+                XiangViews.link(strip,scene.scene+"，开始互动推演",v->StoryActivity.open(this,scene.id));
+                XiangViews.add(article,strip,10);
+            }
             boolean hasWorkedCase = addWorkedCaseLink(article, id, index, section.optString("title"));
             addLinkedLessons(article, id, index, section.optString("title"));
             String meaning = section.optString("meaning");
@@ -1114,9 +1144,8 @@ public final class MeihuaReferenceActivity extends Activity {
                     article.addView(articleBody(paragraph.trim(), false));
                 if (section.optString("meaning_attribution").length() > 0)
                     article.addView(caption(section.optString("meaning_attribution")));
-            } else {
-                article.addView(caption(hasWorkedCase ? "本篇的取数、卦图与分步分析，见上方图解古例。"
-                    : "本篇暂未配逐篇释义。可先阅读原文，或返回目录查看全书导读。"));
+            } else if(!hasWorkedCase) {
+                article.addView(caption("可先阅读原文，或返回目录查看全书导读。"));
             }
             String readingDiagram = section.optString("reading_diagram");
             if (readingDiagram.length() != 0) {

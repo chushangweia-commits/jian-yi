@@ -1,4 +1,4 @@
-"""Run the eight offline JVM regression checks from any working directory."""
+"""Run the offline JVM regression checks from any working directory."""
 import os
 import subprocess
 import tempfile

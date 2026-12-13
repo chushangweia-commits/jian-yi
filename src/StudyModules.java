@@ -68,13 +68,14 @@ public final class StudyModules {
 
     private static final class Hexagram {
         final int number;
-        final String shortName, fullName, upper, lower, code, url;
+        final String shortName, fullName, upper, lower, code, url, searchableNames;
         Hexagram(JSONObject object) throws Exception {
             number = object.getInt("number");
             shortName = object.getString("short_name");
             fullName = object.getString("full_name");
             upper = MeihuaEngine.trigramName(object.getInt("upper"));
             lower = MeihuaEngine.trigramName(object.getInt("lower"));
+            searchableNames = OfflineSearchIndex.normalize(shortName + " " + fullName + " " + upper + " " + lower);
             code = object.getString("code");
             url = object.getString("url");
             if (number < 1 || number > 64 || shortName.length() == 0 || fullName.length() == 0
@@ -161,8 +162,7 @@ public final class StudyModules {
         final LinearLayout root = column(activity);
         root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 24));
         root.setFocusableInTouchMode(true);
-        root.addView(text(activity, "六十四卦", 34, INK, true));
-        root.addView(text(activity, "先选上卦，再点下卦对应的卦名。", 15, MUTED, false));
+        root.addView(Ink.heading(activity,"六十四卦","看图猜卦",v->DiscoverActivity.quiz(activity)));
         scroll.addView(root);
         LinearLayout frame = column(activity);
         frame.setFitsSystemWindows(true);
@@ -178,44 +178,81 @@ public final class StudyModules {
             root.addView(text(activity, "六十四卦目录未能载入。请重新安装完整版本。", 18, MOVING, false));
             return;
         }
-        addHexagramPicker(activity, root, entries);
-
-        root.addView(button(activity, "原典书架", view -> MeihuaReferenceActivity.openLibrary(activity)));
-        final LinearLayout matrix = column(activity);
-        matrix.setVisibility(View.GONE);
-        Button matrixToggle = button(activity, "查看六十四卦总表", null);
-        matrixToggle.setOnClickListener(view -> {
-            boolean open = matrix.getVisibility() != View.VISIBLE;
-            if (open && matrix.getChildCount() == 0) addHexagramMatrix(activity, matrix, entries);
-            matrix.setVisibility(open ? View.VISIBLE : View.GONE);
-            matrixToggle.setText(open ? "收起六十四卦总表" : "查看六十四卦总表");
-        });
-        root.addView(matrixToggle);
-        root.addView(matrix);
-        root.addView(text(activity, "按卦名或卦序查找", 19, INK, true));
-        final EditText search = input(activity, "例如：乾、既济、63", false);
+        // Search comes first: it is the quickest way to a hexagram. Browsing lives below it
+        // and steps aside while results are shown.
+        final EditText search = input(activity, "搜卦名或卦序，如 蒙、63", false);
         search.setSingleLine(true);
-        root.addView(search);
+        search.setContentDescription("按卦名或卦序查找");
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        LinearLayout.LayoutParams searchBox = new LinearLayout.LayoutParams(-1, -2);
+        searchBox.topMargin = dp(activity, 12);
+        LinearLayout searchLine = new LinearLayout(activity);
+        searchLine.setGravity(Gravity.CENTER_VERTICAL);
+        searchLine.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        Button clearSearch = button(activity, "清空", v -> {
+            search.setText("");
+            search.requestFocus();
+        });
+        clearSearch.setContentDescription("清空搜索");
+        searchLine.addView(clearSearch, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(searchLine, searchBox);
         final TextView count = text(activity, "", 15, MUTED, false);
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(count);
         final LinearLayout rows = column(activity);
         root.addView(rows);
+
+        final LinearLayout browse = column(activity);
+        LinearLayout.LayoutParams browseBox = new LinearLayout.LayoutParams(-1, -2);
+        browseBox.topMargin = dp(activity, 14);
+        root.addView(browse, browseBox);
+        LinearLayout guide=XiangViews.row(activity);
+        XiangViews.across(guide,Ink.action(activity,Ink.MAP,"序卦串读",false,v->DiscoverActivity.sequence(activity,0)),0);
+        XiangViews.across(guide,Ink.action(activity,Ink.READ,"易学小辞典",false,v->DiscoverActivity.terms(activity)),9);
+        browse.addView(guide);
+        addHexagramPicker(activity, browse, entries);
+
+        LinearLayout shortcuts = column(activity);
+        LinearLayout.LayoutParams shortcutBox = new LinearLayout.LayoutParams(-1, -2);
+        shortcutBox.topMargin = dp(activity, 14);
+        browse.addView(shortcuts, shortcutBox);
+        shortcuts.addView(JianYiUi.rule(activity));
+        shortcuts.addView(JianYiUi.listRow(activity, "原典书架", "按目录阅读经传原文",
+            view -> MeihuaReferenceActivity.openLibrary(activity)));
+        shortcuts.addView(JianYiUi.rule(activity));
+        final LinearLayout matrix = column(activity);
+        matrix.setVisibility(View.GONE);
+        final LinearLayout matrixToggle = JianYiUi.listRow(activity, "六十四卦总表", "横向上卦、纵向下卦，点击展开", null);
+        matrixToggle.setOnClickListener(view -> {
+            boolean open = matrix.getVisibility() != View.VISIBLE;
+            if (open && matrix.getChildCount() == 0) addHexagramMatrix(activity, matrix, entries);
+            matrix.setVisibility(open ? View.VISIBLE : View.GONE);
+            JianYiUi.setRow(matrixToggle, open ? "收起六十四卦总表" : "六十四卦总表",
+                open ? "点击收起" : "横向上卦、纵向下卦，点击展开");
+        });
+        shortcuts.addView(matrixToggle);
+        shortcuts.addView(JianYiUi.rule(activity));
+        shortcuts.addView(matrix);
+        final Hexagram[] singleMatch = new Hexagram[1];
         final Runnable refresh = new Runnable() {
             @Override public void run() {
-                String query = search.getText().toString().trim();
+                String[] query = OfflineSearchIndex.catalogTerms(search.getText().toString());
+                boolean searching = query.length != 0;
+                singleMatch[0] = null;
                 rows.removeAllViews();
-                count.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-                if (query.isEmpty()) return;
+                browse.setVisibility(searching ? View.GONE : View.VISIBLE);
+                count.setVisibility(searching ? View.VISIBLE : View.GONE);
+                clearSearch.setVisibility(search.getText().length() > 0 ? View.VISIBLE : View.GONE);
+                if (!searching) return;
                 int matched = 0;
                 for (final Hexagram entry : entries) {
-                    String terms = entry.number + " " + entry.shortName + " " + entry.fullName + " " + entry.upper + " " + entry.lower;
-                    if (query.length() > 0 && !terms.contains(query)) continue;
+                    if (!OfflineSearchIndex.matchesHexagram(entry.number, entry.searchableNames, query)) continue;
                     matched++;
-                    rows.addView(button(activity, entry.title() + "\n上卦：" + entry.upper + "　下卦：" + entry.lower,
-                        new View.OnClickListener() {
-                            @Override public void onClick(View view) { showHexagram(activity, entry); }
-                        }));
+                    singleMatch[0] = matched == 1 ? entry : null;
+                    Xiang h = Xiang.get(entry.number);
+                    rows.addView(XiangViews.entry(activity,h,h.title,
+                        "第 " + h.label() + " 卦   ·   上" + entry.upper + "  下" + entry.lower,
+                        view -> showHexagram(activity, entry)));
                 }
                 count.setText("共 " + matched + " 卦 / 64 卦");
                 if (matched == 0) rows.addView(text(activity, "没有找到。可试试单个卦名，例如“离”。", 18, MUTED, false));
@@ -226,13 +263,23 @@ public final class StudyModules {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refresh.run(); }
             @Override public void afterTextChanged(Editable editable) { }
         });
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH && (event == null
+                || event.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER
+                || event.getAction() != android.view.KeyEvent.ACTION_DOWN)) return false;
+            InputMethodManager keyboard = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(search.getWindowToken(), 0);
+            if (singleMatch[0] != null) showHexagram(activity, singleMatch[0]);
+            else root.requestFocus();
+            return true;
+        });
         refresh.run();
     }
 
     private static void addHexagramPicker(Activity activity, LinearLayout root, List<Hexagram> entries) {
         String[] symbols = {"☰", "☱", "☲", "☳", "☴", "☵", "☶", "☷"};
         SharedPreferences selection = activity.getSharedPreferences("jianyi_library_ui", Context.MODE_PRIVATE);
-        int initial = Math.max(1, Math.min(8, selection.getInt("upper", 5)));
+        int initial = Math.max(1, Math.min(8, selection.getInt("upper", 1)));
         final Button[] upperButtons = new Button[8];
         final LinearLayout choices = column(activity);
         final java.util.function.IntConsumer choose = upperNumber -> {
@@ -244,35 +291,28 @@ public final class StudyModules {
             }
             choices.removeAllViews();
             String upper = MeihuaEngine.trigramName(upperNumber);
-            TextView label = text(activity, "上卦：" + upper + "　请选择下卦", 14, JianYiUi.SEAL, true);
-            choices.addView(label);
-            for (int start = 1; start <= 8; start += 4) {
-                LinearLayout row = new LinearLayout(activity);
-                for (int lower = start; lower < start + 4; lower++) {
+            XiangViews.add(choices,XiangViews.type(activity,upper+"在上，选下卦看图解",15,INK,true),15);
+            for (int start = 1; start <= 8; start += 2) {
+                LinearLayout row = XiangViews.row(activity);
+                row.setGravity(Gravity.TOP);
+                for (int lower = start; lower < start + 2; lower++) {
                     String name = MeihuaEngine.trigramName(lower);
                     for (Hexagram item : entries) {
                         if (upper.equals(item.upper) && name.equals(item.lower)) {
-                            Button tile = hexCell(activity, item.shortName + "\n下" + name);
-                            tile.setContentDescription(item.fullName + "，下卦 " + name);
-                            tile.setOnClickListener(view -> showHexagram(activity, item));
-                            addHexCell(activity, row, tile);
+                            Xiang h = Xiang.get(item.number);
+                            View tile = XiangViews.tile(activity,h,"下卦 "+name+" · "+h.below,
+                                v -> showHexagram(activity,item));
+                            XiangViews.across(row,tile,lower==start ? 0 : 12);
                             break;
                         }
                     }
                 }
-                choices.addView(row);
+                XiangViews.add(choices,row,14);
             }
-            if (upperNumber == 5) {
-                for (Hexagram item : entries) {
-                    if (item.number != 37) continue;
-                    choices.addView(button(activity, item.fullName + "　读卦辞与六爻",
-                        view -> showHexagram(activity, item)));
-                    break;
-                }
-            }
+            if (choices.isAttachedToWindow()) JianYiUi.enter(choices);
             selection.edit().putInt("upper", upperNumber).apply();
         };
-        root.addView(text(activity, "上卦", 14, JianYiUi.SEAL, true));
+        root.addView(text(activity, "选上卦", 15, JianYiUi.SEAL, true));
         for (int start = 0; start < symbols.length; start += 4) {
             LinearLayout row = new LinearLayout(activity);
             for (int i = start; i < start + 4; i++) {
@@ -299,6 +339,8 @@ public final class StudyModules {
         item.setPadding(dp(activity, 2), dp(activity, 3), dp(activity, 2), dp(activity, 3));
         item.setMinWidth(0);
         item.setMinimumWidth(0);
+        item.setStateListAnimator(null);
+        item.setElevation(0);
         item.setMinHeight(dp(activity, 48));
         styleHexCell(activity, item, false);
         return item;
@@ -311,9 +353,9 @@ public final class StudyModules {
     }
 
     private static void styleHexCell(Activity activity, Button cell, boolean selected) {
-        cell.setTextColor(selected ? JianYiUi.SEAL : INK);
-        GradientDrawable surface = JianYiUi.rounded(activity, selected ? 0xfff3e3d4 : JianYiUi.PAPER,
-            selected ? JianYiUi.SEAL : JianYiUi.PAPER_LINE, 2);
+        cell.setTextColor(selected ? WHITE : INK);
+        GradientDrawable surface = JianYiUi.rounded(activity, selected ? JianYiUi.SEAL : WHITE,
+            selected ? JianYiUi.SEAL : JianYiUi.PAPER_LINE, 12);
         cell.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x2293382e), surface, null));
     }
@@ -336,7 +378,7 @@ public final class StudyModules {
     }
 
     private static void showHexagram(final Activity activity, final Hexagram entry) {
-        showOfflineHexagram(activity, entry, true);
+        XiangReaderActivity.open(activity, entry.number);
     }
 
     private static JSONObject readStudyAsset(Context context, String asset) throws Exception {
@@ -444,7 +486,7 @@ public final class StudyModules {
 
     private static void addExpandable(final Activity activity, LinearLayout target, String label, String details) {
         if (details.length() == 0) return;
-        if (!label.contains("来源") && !label.contains("校记")) {
+        if (!label.contains("来源") && !label.contains("校记") && !label.contains("学习摘要")) {
             target.addView(text(activity, label, 19, INK, true));
             final TextView direct = text(activity, details, 17, MUTED, false);
             direct.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 12));
@@ -479,7 +521,8 @@ public final class StudyModules {
         if (!(value instanceof JSONArray)) { addStudySection(activity, target, extras ? "用九 / 用六" : "爻辞与小象", value); return; }
         JSONArray lines = (JSONArray) value;
         if (lines.length() == 0) return;
-        target.addView(text(activity, extras ? "用九 / 用六" : "爻辞与小象（由初爻至上爻）", 22, INK, true));
+        target.addView(text(activity, extras ? "用九 / 用六" : "爻辞与小象", 21, INK, true));
+        if (!extras) target.addView(XiangViews.type(activity,"从下往上读，橙色标出当前爻",14,MUTED,false));
         for (int i = 0; i < lines.length(); i++) {
             Object raw = lines.opt(i);
             if (!(raw instanceof JSONObject)) {
@@ -493,7 +536,18 @@ public final class StudyModules {
             String label = line.optString("label", "");
             if (label.length() == 0 && !extras && position >= 1 && position <= 6) label = lineLabel(position, entry);
             if (label.length() == 0) label = extras ? "附文" : "爻辞";
-            target.addView(text(activity, label, 20, INK, true));
+            if (!extras && position>=1 && position<=6) {
+                LinearLayout head=XiangViews.row(activity);
+                head.setBackground(JianYiUi.rounded(activity,XiangViews.TEA,0,13));
+                XiangViews.pad(head,12,8);
+                head.addView(new XiangViews.Lines(activity,entry.code,INK,position),dp(activity,30),dp(activity,38));
+                TextView title=XiangViews.type(activity,label,19,INK,true);
+                XiangViews.pad(title,12,0);
+                head.addView(title,XiangViews.weight());
+                head.addView(XiangViews.type(activity,position<=3 ? "下卦 · "+entry.lower : "上卦 · "+entry.upper,
+                    14,JianYiUi.ACCENT,false));
+                XiangViews.add(target,head,12);
+            } else target.addView(text(activity, label, 20, INK, true));
             String prose = studyText(firstValue(line, "text", "content", "line", "judgment"));
             if (prose.length() > 0) target.addView(text(activity, prose, 19, INK, false));
             String xiang = studyText(firstValue(line, "xiang", "image", "small_image"));
@@ -502,48 +556,11 @@ public final class StudyModules {
     }
 
     private static void showOfflineHexagram(final Activity activity, final Hexagram entry) {
-        showOfflineHexagram(activity, entry, false);
-    }
-
-    private static void showOfflineHexagram(final Activity activity, final Hexagram entry, boolean fromDirectory) {
         LinearLayout content = column(activity);
         content.setFitsSystemWindows(true);
         content.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 16));
         content.setBackgroundColor(JianYiUi.PAPER);
-        if (fromDirectory) {
-            LinearLayout rubric = new LinearLayout(activity);
-            rubric.setGravity(Gravity.CENTER_VERTICAL);
-            rubric.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
-            rubric.setBackground(JianYiUi.rounded(activity, 0xffefe5d5, JianYiUi.PAPER_LINE, 2));
-            TextView detail = text(activity, "第 " + entry.number + " 卦\n上" + entry.upper + "　下" + entry.lower,
-                16, INK, true);
-            rubric.addView(detail, new LinearLayout.LayoutParams(0, -2, 1f));
-            View figure = new View(activity) {
-                final Paint strokes = new Paint(Paint.ANTI_ALIAS_FLAG);
-                final int[] values = bits(entry.code);
-                @Override protected void onDraw(Canvas canvas) {
-                    strokes.setColor(JianYiUi.BOOK_INK);
-                    strokes.setStrokeWidth(dp(activity, 3));
-                    float width = getWidth() * .8f, x = (getWidth() - width) / 2f;
-                    for (int i = 0; i < values.length; i++) {
-                        float y = (i + 1) * getHeight() / 7f;
-                        if (values[5 - i] == 1) canvas.drawLine(x, y, x + width, y, strokes);
-                        else {
-                            canvas.drawLine(x, y, x + width * .4f, y, strokes);
-                            canvas.drawLine(x + width * .6f, y, x + width, y, strokes);
-                        }
-                    }
-                }
-            };
-            StringBuilder order = new StringBuilder("从初爻到上爻：");
-            for (int line : bits(entry.code)) order.append(line == 1 ? "阳，" : "阴，");
-            figure.setContentDescription(order.toString());
-            figure.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            rubric.addView(figure, new LinearLayout.LayoutParams(dp(activity, 58), dp(activity, 60)));
-            content.addView(rubric);
-        }
-        content.addView(text(activity, "《周易》原文", 22, INK, true));
-        if (!fromDirectory) addDetailedReadingButton(activity, content, entry, 0);
+        XiangViews.add(content,new XiangViews.Plate(activity,entry.number,1.71f,15,false),6);
         try {
             JSONObject root = readStudyAsset(activity, "appdata/zhouyi-classics.json");
             JSONArray entries = root.getJSONArray("hexagrams");
@@ -554,9 +571,6 @@ public final class StudyModules {
             }
             if (classic == null) throw new IllegalArgumentException("missing hexagram");
             addStudySection(activity, content, "卦辞", firstValue(classic, "judgment", "gua_ci", "guaci"));
-            if (fromDirectory) {
-                content.addView(button(activity, "解析", view -> showDetailedHexagram(activity, entry, 0)));
-            }
             addZhouyiSummary(activity, content, entry.number);
             addClassicLines(activity, content, firstValue(classic, "lines", "line_texts"), entry, false);
             addClassicLines(activity, content, firstValue(classic, "extra_lines", "extra"), entry, true);
@@ -576,14 +590,15 @@ public final class StudyModules {
             if (sourceNotes.length() > 0) sources += "底本原注\n" + sourceNotes + "\n\n";
             Object validation = firstValue(classic, "cross_validation", "variant_notes", "notes");
             if (validation != null) sources += "核对与校记\n" + studyMetadata(validation);
+            addDetailedReadingButton(activity, content, entry, 0);
             addExpandable(activity, content, "来源与校记", sources.trim());
         } catch (Exception error) {
             content.addView(text(activity, "本卦原文未能载入，请重新安装完整版本。", 18, MOVING, false));
         }
         ScrollView scroll = new ScrollView(activity); scroll.setFitsSystemWindows(true); scroll.addView(content);
         showDialog(activity, JianYiUi.dialogBuilder(activity)
-            .setTitle(fromDirectory ? entry.fullName : entry.title()).setView(scroll)
-            .setPositiveButton(fromDirectory ? "返回卦目" : "返回", null).create());
+            .setTitle(entry.title()).setView(scroll)
+            .setPositiveButton("返回", null).create());
     }
 
     /** The authorized article collection is immutable for the lifetime of this installed build. */
@@ -613,7 +628,11 @@ public final class StudyModules {
         final Hexagram entry;
         final JSONObject root, article;
         final JSONObject[] lines = new JSONObject[7];
-        final Button[] tabs = new Button[7];
+        final LinearLayout[] tabs=new LinearLayout[7];
+        final YaoViews.Chart[] bars=new YaoViews.Chart[7];
+        final String[] verses=new String[7];
+        final TextView pinned,overviewTab;
+        final ScrollView verseScroll;
         final int moving;
         final LinearLayout content, body;
         final ScrollView scroll;
@@ -656,43 +675,80 @@ public final class StudyModules {
             content.setPadding(dp(activity, 14), dp(activity, 6), dp(activity, 14), dp(activity, 8));
             content.setFocusableInTouchMode(true);
             content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-            tabs[0] = detailTab(activity, "卦意总览", new View.OnClickListener() {
-                @Override public void onClick(View view) { select(0); }
-            });
-            tabs[0].setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-            content.addView(tabs[0]);
-            for (int row = 0; row < 2; row++) {
-                LinearLayout grid = new LinearLayout(activity);
-                grid.setBaselineAligned(false);
-                for (int col = 0; col < 3; col++) {
-                    final int position = row * 3 + col + 1;
-                    String label = lineLabel(position, entry) + (position == this.moving ? " · 动" : "");
-                    tabs[position] = detailTab(activity, label, new View.OnClickListener() {
-                        @Override public void onClick(View view) { select(position); }
-                    });
-                    tabs[position].setEnabled(lines[position] != null);
-                    grid.addView(tabs[position]);
-                }
-                content.addView(grid);
+            JSONObject classic=classicForNumber(activity,entry.number);
+            verses[0]=studyText(firstValue(classic,"judgment","gua_ci","guaci"));
+            JSONArray raw=classic.optJSONArray("lines");
+            for(int i=0;raw!=null&&i<raw.length();i++){
+                JSONObject row=raw.optJSONObject(i);
+                if(row==null)continue;
+                int p=row.optInt("position",i+1);
+                if(p>=1&&p<=6)verses[p]=studyText(firstValue(row,"text","content","line","judgment"));
+            }
+            boolean small=activity.getResources().getConfiguration().screenHeightDp<640;
+            LinearLayout top=XiangViews.row(activity);
+            LinearLayout diagram=column(activity);
+            for(int i=6;i>=1;i--){
+                final int pos=i;
+                LinearLayout lane=tabs[i]=XiangViews.row(activity);
+                XiangViews.pad(lane,4,2);
+                lane.setMinimumHeight(dp(activity,small?28:34));
+                TextView title=XiangViews.type(activity,lineLabel(i,entry),14,INK,true);
+                lane.addView(title,dp(activity,42),-2);
+                YaoViews.Chart mark=bars[i]=new YaoViews.Chart(activity);
+                mark.set(entry.code.substring(i-1,i),0,false);
+                mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                lane.addView(mark,new LinearLayout.LayoutParams(0,dp(activity,12),1));
+                lane.setEnabled(lines[i]!=null);
+                XiangViews.link(lane,null,v->select(pos));
+                XiangViews.add(diagram,lane,i==3?4:0);
+            }
+            top.addView(diagram,new LinearLayout.LayoutParams(dp(activity,100),-2));
+            LinearLayout quote=column(activity);
+            overviewTab=XiangViews.chip(activity,"卦意总览",false,v->select(0));
+            quote.addView(overviewTab,new LinearLayout.LayoutParams(-1,-2));
+            verseScroll=new ScrollView(activity);
+            pinned=XiangViews.type(activity,"",16,INK,false);
+            pinned.setLineSpacing(dp(activity,3),1.17f);
+            pinned.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            verseScroll.addView(pinned);
+            verseScroll.setScrollbarFadingEnabled(false);
+            quote.addView(verseScroll,new LinearLayout.LayoutParams(-1,dp(activity,small?108:140)));
+            XiangViews.across(top,quote,10);
+            boolean wide=activity.getResources().getConfiguration().screenHeightDp<480 &&
+                    activity.getResources().getConfiguration().screenWidthDp>550;
+            if(wide){
+                content.setOrientation(LinearLayout.HORIZONTAL);
+                ScrollView rail=new ScrollView(activity);
+                rail.addView(top);
+                content.addView(rail,new LinearLayout.LayoutParams(dp(activity,255),-1));
+            }else{
+                content.addView(top);
+                content.addView(JianYiUi.rule(activity));
             }
             body = column(activity);
             scroll = new ScrollView(activity);
             scroll.setFillViewport(true);
             scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             scroll.addView(body);
-            content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+            content.addView(scroll, wide?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
             select(this.moving != 0 && lines[this.moving] != null ? this.moving : 0);
         }
 
         void select(int position) {
-            for (int i = 0; i < tabs.length; i++) {
-                Button tab = tabs[i];
-                JianYiUi.skinButton(tab, i == position);
-                if (i > 0 && i != position && i == moving) tab.setBackground(round(activity, PAPER, 15, ACCENT));
-                tab.setSelected(i == position);
-                tab.setContentDescription((i == 0 ? "卦意总览" : lineLabel(i, entry))
-                    + (i == moving && i != 0 ? "，动爻" : "") + (i == position ? "，已选中" : ""));
+            XiangViews.highlight(overviewTab,position==0);
+            for(int i=1;i<=6;i++){
+                boolean selected=i==position;
+                LinearLayout tab=tabs[i];
+                tab.setSelected(selected);
+                tab.setBackground(JianYiUi.rounded(activity,selected?XiangViews.TEA:0,i==moving?XiangViews.COPPER:0,9));
+                tab.setContentDescription(lineLabel(i,entry)+(i==moving?"，动爻":"")+(selected?"，已选中":""));
+                bars[i].set(entry.code.substring(i-1,i),selected?1:0,false);
             }
+            String verse=verses[position];
+            pinned.setText((position==0?"卦辞":lineLabel(position,entry)+(position==moving?" · 动爻":""))+"　"+
+                    (verse==null?"请参阅完整原文":verse));
+            verseScroll.scrollTo(0,0);
+            if(pinned.isAttachedToWindow())JianYiUi.enter(pinned);
             JSONObject line = position == 0 ? null : lines[position];
             String heading = position == 0 ? "卦意总览" : lineLabel(position, entry) + (position == moving ? " · 动爻" : " · 爻意");
             renderDetailedParagraphs(activity, body, article, position == 0 ? overview : line.optJSONArray("paragraphs"),
@@ -719,16 +775,6 @@ public final class StudyModules {
             });
             showDialog(activity, dialog);
         }
-    }
-
-    private static Button detailTab(Context context, String label, View.OnClickListener action) {
-        Button view = readerButton(context, label, action);
-        view.setTextSize(16);
-        view.setMinHeight(dp(context, 46));
-        view.setMinimumHeight(dp(context, 46));
-        view.setFocusable(false);
-        view.setFocusableInTouchMode(false);
-        return view;
     }
 
     private static TextView detailText(Context context, String prose, int size, int color, boolean bold) {
@@ -793,7 +839,17 @@ public final class StudyModules {
             } else active.paragraphs.add(prose);
         }
         if (active.paragraphs.size() > 0) blocks.add(active);
-        for (DetailBlock block : blocks) addDetailCard(activity, target, block);
+        DetailBlock primary=null;
+        for(DetailBlock block:blocks)if("plain".equals(block.kind)){primary=block;break;}
+        if(primary==null&&!blocks.isEmpty())primary=blocks.get(0);
+        if(primary!=null)addDetailCard(activity,target,primary);
+        for(final DetailBlock block:blocks){
+            if(block==primary)continue;
+            String name=block.title+(block.sourceTitle.isEmpty()||block.sourceTitle.equals(block.title)?"":" · "+block.sourceTitle);
+            addDetailDisclosure(activity,target,name,detail->{
+                for(String prose:block.paragraphs)addDetailField(activity,detail,prose);
+            });
+        }
         final HashSet<String> rawHeadings = sectionHeadings;
         addDetailDisclosure(activity, target, "完整原文", new DetailContent() {
             @Override public void build(LinearLayout detail) {
@@ -902,6 +958,8 @@ public final class StudyModules {
             }
             if (item == null) throw new IllegalArgumentException("missing trigram reference");
             root.addView(text(activity, item.optString("name", "") + " " + item.optString("symbol", ""), 38, INK, true));
+            final int trigramNumber = item.getInt("trigram_number");
+            root.addView(button(activity, "看本卦取象图", v -> TrigramGalleryActivity.open(activity, trigramNumber)));
             addStudySection(activity, root, "卦性", item.opt("quality"));
             addStudySection(activity, root, "动物", item.opt("animal"));
             addStudySection(activity, root, "身体", item.opt("body"));
@@ -997,7 +1055,7 @@ public final class StudyModules {
     static LinearLayout castingCard(Context context) {
         LinearLayout card = column(context);
         card.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 12));
-        card.setBackground(JianYiUi.rounded(context, 0xfffbf7ee, JianYiUi.PAPER_LINE, 4f));
+        card.setBackground(JianYiUi.rounded(context, WHITE, JianYiUi.PAPER_LINE, 16f));
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.bottomMargin = dp(context, 12);
         card.setLayoutParams(layout);
@@ -1005,19 +1063,7 @@ public final class StudyModules {
     }
 
     static void castingButton(Button button, boolean primary) {
-        Context context = button.getContext();
         JianYiUi.skinButton(button, primary);
-        int color = primary ? 0xfffff8ef : JianYiUi.SEAL;
-        button.setTextColor(new android.content.res.ColorStateList(
-            new int[][] {new int[] {-android.R.attr.state_enabled}, new int[0]},
-            new int[] {JianYiUi.BOOK_MUTED, color}));
-        android.graphics.drawable.StateListDrawable surface = new android.graphics.drawable.StateListDrawable();
-        surface.addState(new int[] {-android.R.attr.state_enabled},
-            JianYiUi.rounded(context, 0xffeee8dd, JianYiUi.PAPER_LINE, 4f));
-        surface.addState(new int[0], JianYiUi.rounded(context,
-            primary ? JianYiUi.SEAL : 0xfffff9ef, primary ? JianYiUi.SEAL : JianYiUi.PAPER_LINE, 4f));
-        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(
-            primary ? 0x30ffffff : 0x3293382e), surface, null));
     }
 
     private static Button castingAction(Context context, String label, boolean primary, View.OnClickListener listener) {
@@ -1026,7 +1072,17 @@ public final class StudyModules {
         return view;
     }
 
+    static void embedMeihua(Activity activity,LinearLayout host,ScrollView scroll,String question,String initialMode,
+                            String one,String two,boolean addHour,int branch) {
+        MeihuaScreen screen=new MeihuaScreen(activity,question);
+        screen.first=one; screen.second=two; screen.includeNumberHour=addHour;
+        screen.numberBranch=branch;
+        screen.scroll=scroll;
+        screen.mount(host,initialMode);
+    }
+
     private static final class MeihuaScreen {
+        int numberBranch;
         final Activity activity;
         LinearLayout form, result;
         ScrollView scroll;
@@ -1046,13 +1102,17 @@ public final class StudyModules {
 
         void show(String initialMode) {
             LinearLayout root = castingPage(activity, "梅花易数", "写下所问事项，再选取数方法。",
-                "返回起卦中心", view -> JianYiHome.showCastingCenter(activity, questionInput.getText().toString()));
+                JianYiHome.meihuaReturnLabel(), view -> JianYiHome.leaveMeihua(activity));
             scroll = (ScrollView) root.getParent();
+            mount(root,initialMode);
+        }
+
+        void mount(LinearLayout root,String initialMode){
             LinearLayout questionCard = castingCard(activity);
             questionCard.addView(text(activity, "这次想问什么？", 17, JianYiUi.BOOK_INK, true));
             questionInput = input(activity, "例如：这周的读书会，怎样安排预习？", false);
             questionInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-            questionInput.setMinLines(2); questionInput.setMaxLines(4); questionInput.setGravity(Gravity.TOP);
+            questionInput.setMinLines(1); questionInput.setMaxLines(4); questionInput.setGravity(Gravity.TOP);
             questionInput.setFilters(new android.text.InputFilter[] {new AiReadingActivity.UnicodeQuestionFilter()});
             questionInput.setText(askedQuestion);
             final TextView questionCount = text(activity, AiReadingContext.charCount(questionInput.getText().toString())
@@ -1068,9 +1128,10 @@ public final class StudyModules {
                 }
                 @Override public void afterTextChanged(Editable editable) { }
             });
-            questionCard.addView(questionInput); questionCard.addView(questionCount);
+            questionCount.setGravity(Gravity.END);
+            questionCard.addView(questionInput); questionCard.addView(questionCount,new LinearLayout.LayoutParams(-1,-2));
             root.addView(questionCard);
-            root.addView(text(activity, "选取数方法", 21, JianYiUi.BOOK_INK, true));
+            
             LinearLayout modes = new LinearLayout(activity);
             modes.setOrientation(LinearLayout.HORIZONTAL);
             modes.setBaselineAligned(false);
@@ -1086,7 +1147,7 @@ public final class StudyModules {
             characterTab = button(activity, "测字", new View.OnClickListener() {
                 @Override public void onClick(View view) { characterForm(); }
             });
-            manualTab = button(activity, "手动排盘", new View.OnClickListener() {
+            manualTab = button(activity, "手动", new View.OnClickListener() {
                 @Override public void onClick(View view) { manualForm(); }
             });
             historyTab = button(activity, "卦例笔记", new View.OnClickListener() {
@@ -1094,9 +1155,13 @@ public final class StudyModules {
             });
             addMode(modes, timeTab); addMode(modes, numberTab); addMode(modes, threeTab);
             root.addView(modes);
-            LinearLayout moreModes = new LinearLayout(activity); moreModes.setOrientation(LinearLayout.HORIZONTAL);
-            addMode(moreModes, characterTab); addMode(moreModes, manualTab);
-            root.addView(moreModes);
+            if(activity.getResources().getConfiguration().screenWidthDp>=350 && activity.getResources().getConfiguration().fontScale<1.23f){
+                addMode(modes,characterTab);addMode(modes,manualTab);
+            }else{
+                LinearLayout moreModes=XiangViews.row(activity);
+                addMode(moreModes,characterTab);addMode(moreModes,manualTab);
+                root.addView(moreModes);
+            }
             form = castingCard(activity); root.addView(form);
             result = column(activity); root.addView(result);
             castingButton(historyTab, false);
@@ -1139,13 +1204,63 @@ public final class StudyModules {
             characterTab.setSelected(selectedMode == 3); manualTab.setSelected(selectedMode == 4);
         }
 
+        /** A preview is pure and local. Only the explicit submit action writes to the notebook. */
+        final class Preview {
+            final LinearLayout box=XiangViews.row(activity),copy=XiangViews.col(activity);
+            final TextView title=XiangViews.type(activity,"",16,INK,true);
+            final TextView note=Ink.meta(activity,"");
+            final YaoViews.Chart chart=new YaoViews.Chart(activity);
+            MeihuaEngine.Result shown;
+            Preview(){
+                XiangViews.pad(box,11,9);
+                box.setBackground(JianYiUi.rounded(activity,XiangViews.TEA,0,14));
+                box.addView(chart,dp(activity,42),dp(activity,52));
+                copy.addView(title);XiangViews.add(copy,note,4);
+                XiangViews.across(box,copy,12);box.setVisibility(View.GONE);
+                XiangViews.add(form,box,9);
+                XiangViews.link(box,null,v->{
+                    if(shown!=null)DiscoverActivity.lab(activity,Xiang.find(shown.baseCode).number,shown.moving);
+                });
+            }
+            void clear(){shown=null;box.setVisibility(View.GONE);}
+            void display(MeihuaEngine.Result r,String hint){
+                boolean reveal=shown==null;
+                shown=r;
+                String label=Xiang.find(r.baseCode).title+" → "+Xiang.find(r.changedCode).title;
+                String caption=(hint.isEmpty()?"":hint+"   ·   ")+YaoViews.POS[r.moving-1]+"动";
+                title.setText(label);note.setText(caption);
+                box.setContentDescription("预览，"+label+"，"+caption+"，试变一爻");
+                box.setVisibility(View.VISIBLE);
+                chart.set(r.baseCode,r.moving,true);
+                if(reveal&&box.isAttachedToWindow())Ink.appear(box,1);
+            }
+            void watch(Runnable update,EditText... fields){
+                TextWatcher watcher=new TextWatcher(){
+                    public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                    public void onTextChanged(CharSequence s,int start,int before,int n){
+                        result.removeAllViews();update.run();
+                    }
+                    public void afterTextChanged(Editable s){}
+                };
+                for(EditText f:fields)f.addTextChangedListener(watcher);
+                update.run();
+            }
+        }
         void characterForm() {
             form.removeAllViews(); result.removeAllViews(); selectMode(3);
             form.addView(text(activity, "测字起卦 · 笔画取数", 22, INK, true));
             form.addView(text(activity, "写下所测文字，再按字形拆成上/左与下/右两部分填写笔画。异体字、繁简字笔画不同，以你实际书写的字形为准。", 16, MUTED, false));
             final EditText word=input(activity,"所测文字",false); final EditText firstPart=input(activity,"上部或左部笔画数",true); final EditText secondPart=input(activity,"下部或右部笔画数",true);
             word.setSingleLine(true); form.addView(word); form.addView(firstPart); form.addView(secondPart);
-            form.addView(text(activity,"取法：第一部分除8取上卦，第二部分除8取下卦，两部分笔画总数除6取动爻。余0分别取8和6。",15,MUTED,false));
+            Preview preview=new Preview();
+            preview.watch(()->{
+                if(word.getText().toString().trim().isEmpty()){preview.clear();return;}
+                try{
+                    preview.display(MeihuaEngine.numberTwo(MeihuaEngine.parsePositive(firstPart.getText().toString()),
+                        MeihuaEngine.parsePositive(secondPart.getText().toString())),"笔画相加");
+                }catch(IllegalArgumentException invalid){preview.clear();}
+            },word,firstPart,secondPart);
+            form.addView(Ink.meta(activity,"分别除以八取上卦与下卦。总笔画数除以六取动爻，余零取上爻。"));
             form.addView(castingAction(activity,"生成排盘",true,new View.OnClickListener(){@Override public void onClick(View v){
                 if(!requireQuestion())return;String glyph=word.getText().toString().trim();
                 try{if(glyph.length()==0)throw new IllegalArgumentException();BigInteger a=MeihuaEngine.parsePositive(firstPart.getText().toString()),b=MeihuaEngine.parsePositive(secondPart.getText().toString());MeihuaEngine.Result value=MeihuaEngine.numberTwo(a,b);
@@ -1158,12 +1273,29 @@ public final class StudyModules {
         void manualForm() {
             form.removeAllViews(); result.removeAllViews(); selectMode(4);
             form.addView(text(activity,"手动排盘",22,INK,true));
-            form.addView(text(activity,"适合已经在纸上或别处起好卦的情况。选择本卦上下卦和动爻，应用只负责排盘、保存与AI解读。",16,MUTED,false));
+            form.addView(Ink.meta(activity,"已在纸上起好卦？依次选上卦、下卦和动爻。"));
             final String[] trigrams={"乾 · 天","兑 · 泽","离 · 火","震 · 雷","巽 · 风","坎 · 水","艮 · 山","坤 · 地"};
             final String[] moving={"初爻","二爻","三爻","四爻","五爻","上爻"};
             final Spinner upper=new Spinner(activity),lower=new Spinner(activity),line=new Spinner(activity);
             upper.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,trigrams));lower.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,trigrams));line.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,moving));
-            form.addView(text(activity,"上卦",17,INK,true));form.addView(upper);form.addView(text(activity,"下卦",17,INK,true));form.addView(lower);form.addView(text(activity,"动爻",17,INK,true));form.addView(line);
+            Preview preview=new Preview();
+            android.widget.AdapterView.OnItemSelectedListener observer=new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onNothingSelected(android.widget.AdapterView<?> parent){preview.clear();}
+                public void onItemSelected(android.widget.AdapterView<?> parent,View ignored,int position,long id){
+                    int u=upper.getSelectedItemPosition()+1,l=lower.getSelectedItemPosition()+1,m=line.getSelectedItemPosition()+1;
+                    if(u<1||l<1||m<1)return;
+                    result.removeAllViews();
+                    preview.display(MeihuaEngine.fromTrigrams(u,l,m),"上"+Journey.trigram(u)+"下"+Journey.trigram(l));
+                }
+            };
+            Spinner[] picks={upper,lower,line};
+            String[] prompt={"上卦","下卦","动爻"};
+            for(int i=0;i<picks.length;i++){
+                Spinner pick=picks[i];pick.setOnItemSelectedListener(observer);pick.setMinimumHeight(dp(activity,48));
+                pick.setContentDescription(prompt[i]);LinearLayout part=XiangViews.row(activity);
+                part.addView(XiangViews.type(activity,prompt[i],16,MUTED,false));
+                XiangViews.across(part,pick,16);XiangViews.add(form,part,5);form.addView(JianYiUi.rule(activity));
+            }
             form.addView(castingAction(activity,"生成排盘",true,new View.OnClickListener(){@Override public void onClick(View v){if(!requireQuestion())return;int u=upper.getSelectedItemPosition()+1,l=lower.getSelectedItemPosition()+1,m=line.getSelectedItemPosition()+1;MeihuaEngine.Result value=MeihuaEngine.fromTrigrams(u,l,m);String info="手动录入\n上卦："+MeihuaEngine.trigramName(u)+"\n下卦："+MeihuaEngine.trigramName(l)+"\n动爻：第 "+m+" 爻\n说明：卦象由用户自行起得，应用未重新取数。";saveAndRender(value,"手动排盘",info);revealResult();}}));JianYiUi.enter(form);
         }
 
@@ -1171,23 +1303,45 @@ public final class StudyModules {
             form.removeAllViews();
             result.removeAllViews();
             selectMode(0);
-            form.addView(text(activity, "时间起卦 · 北京时间 UTC+8", 22, INK, true));
-            form.addView(text(activity, "以农历年、月、日与时支取数。先选定时间，再起一卦。", 17, MUTED, false));
-            form.addView(button(activity, "选定时间：" + dateString(selected), new View.OnClickListener() {
-                @Override public void onClick(View view) { pickDate(); }
-            }));
-            form.addView(button(activity, "使用当前北京时间", new View.OnClickListener() {
-                @Override public void onClick(View view) { selected = Calendar.getInstance(BEIJING, Locale.CHINA); timeForm(); }
-            }));
-            final CheckBox boundary = check(activity, "23:00 换日（默认关闭，默认 00:00 换日）", dateBoundary23);
-            boundary.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(android.widget.CompoundButton view, boolean checked) { dateBoundary23 = checked; result.removeAllViews(); }
+            LinearLayout date=XiangViews.row(activity);
+            XiangViews.across(date,XiangViews.type(activity,"北京时间",17,INK,true),0);
+            TextView now=XiangViews.type(activity,"更新到现在",14,JianYiUi.ACCENT,true);
+            now.setMinHeight(dp(activity,44));now.setGravity(Gravity.CENTER_VERTICAL);
+            XiangViews.link(now,null,v->{selected=Calendar.getInstance(BEIJING,Locale.CHINA);timeForm();});
+            date.addView(now);form.addView(date);
+            View picker=Ink.action(activity,Ink.DATE,dateString(selected),false,v->pickDate());
+            picker.setContentDescription("选定时间，北京时间 UTC+8，"+dateString(selected));form.addView(picker);
+            LinearLayout numbers=XiangViews.row(activity);XiangViews.add(form,numbers,9);
+            Preview preview=new Preview();
+            Runnable showDate=()->{
+                numbers.removeAllViews();
+                try{
+                    TimeValues t=new TimeValues();
+                    int[] digits={t.year,t.month,t.day,t.branch};
+                    String[] clues={BRANCHES[t.year]+"年",t.lunar.getMonth()<0?"闰月":"农历月","农历日",BRANCHES[t.branch]+"时"};
+                    for(int i=0;i<4;i++){
+                        LinearLayout cell=XiangViews.col(activity);cell.setGravity(Gravity.CENTER);XiangViews.pad(cell,1,5);
+                        TextView clue=XiangViews.type(activity,clues[i],13,MUTED,false);
+                        TextView digit=Ink.serif(activity,String.valueOf(digits[i]),21,i==3?Ink.BRASS:INK);
+                        clue.setGravity(Gravity.CENTER);digit.setGravity(Gravity.CENTER);
+                        cell.addView(clue);cell.addView(digit);
+                        cell.setBackground(JianYiUi.rounded(activity,i==3?XiangViews.OCHRE:JianYiUi.PAPER,0,11));
+                        XiangViews.across(numbers,cell,i==0?0:5);
+                    }
+                    preview.display(t.value,(t.shifted?"次日 · ":"")+"上"+Journey.trigram(t.value.upper)+"下"+Journey.trigram(t.value.lower));
+                }catch(RuntimeException invalid){
+                    numbers.removeAllViews();preview.clear();
+                    numbers.addView(Ink.meta(activity,"农历日期暂不可用，请重新选择时间。"));
+                }
+            };
+            showDate.run();
+            final CheckBox boundary=check(activity,"23 点换日（默认零点）",dateBoundary23);
+            boundary.setOnCheckedChangeListener((view,checked)->{
+                dateBoundary23=checked;result.removeAllViews();showDate.run();
             });
             form.addView(boundary);
-            form.addView(text(activity, "取法：年支、农历月日取上卦，加时支取下卦与动爻；余 0 时卦取坤、爻取上爻。", 15, MUTED, false));
-            form.addView(castingAction(activity, "生成排盘", true, new View.OnClickListener() {
-                @Override public void onClick(View view) { calculateTime(); }
-            }));
+            form.addView(castingAction(activity,"生成排盘",true,v->calculateTime()));
+            XiangViews.add(form,Ink.meta(activity,"年、月、日相加定上卦，再加时支定下卦和动爻。点图可试变，生成排盘后才保存。"),8);
             JianYiUi.enter(form);
         }
 
@@ -1210,21 +1364,28 @@ public final class StudyModules {
             showDialog(activity, dialog);
         }
 
+        private final class TimeValues {
+            final int year,month,day,branch;
+            final Lunar lunar;
+            final boolean shifted;
+            final MeihuaEngine.Result value;
+            TimeValues(){
+                Calendar numericDate=(Calendar)selected.clone();
+                int hour=selected.get(Calendar.HOUR_OF_DAY);
+                shifted=dateBoundary23&&hour==23;
+                if(shifted)numericDate.add(Calendar.DAY_OF_MONTH,1);
+                lunar=Solar.fromYmdHms(numericDate.get(Calendar.YEAR),numericDate.get(Calendar.MONTH)+1,
+                    numericDate.get(Calendar.DAY_OF_MONTH),hour,numericDate.get(Calendar.MINUTE),numericDate.get(Calendar.SECOND)).getLunar();
+                year=lunar.getYearZhiIndex()+1;month=Math.abs(lunar.getMonth());day=lunar.getDay();
+                branch=((hour+1)/2)%12+1;value=MeihuaEngine.time(year,month,day,branch);
+            }
+        }
         void calculateTime() {
             if (!requireQuestion()) return;
             try {
-                Calendar numericDate = (Calendar) selected.clone();
-                int hour = selected.get(Calendar.HOUR_OF_DAY);
-                boolean shifted = dateBoundary23 && hour == 23;
-                if (shifted) numericDate.add(Calendar.DAY_OF_MONTH, 1);
-                Lunar lunar = Solar.fromYmdHms(numericDate.get(Calendar.YEAR), numericDate.get(Calendar.MONTH) + 1,
-                    numericDate.get(Calendar.DAY_OF_MONTH), numericDate.get(Calendar.HOUR_OF_DAY),
-                    numericDate.get(Calendar.MINUTE), numericDate.get(Calendar.SECOND)).getLunar();
-                int yearBranch = lunar.getYearZhiIndex() + 1;
-                int month = Math.abs(lunar.getMonth());
-                int day = lunar.getDay();
-                int hourBranch = ((hour + 1) / 2) % 12 + 1;
-                MeihuaEngine.Result value = MeihuaEngine.time(yearBranch, month, day, hourBranch);
+                TimeValues t=new TimeValues();
+                int yearBranch=t.year,month=t.month,day=t.day,hourBranch=t.branch;
+                Lunar lunar=t.lunar;boolean shifted=t.shifted;MeihuaEngine.Result value=t.value;
                 int dateTotal = yearBranch + month + day;
                 int total = dateTotal + hourBranch;
                 String info = "北京时间：" + dateString(selected) + "（UTC+8）\n"
@@ -1243,27 +1404,59 @@ public final class StudyModules {
         void numberForm() {
             form.removeAllViews(); result.removeAllViews();
             selectMode(1);
-            form.addView(text(activity, "数字起卦 · 两个正整数", 22, INK, true));
-            form.addView(text(activity, "第一个数取上卦，第二个数取下卦。两数之和取动爻；可选择再加时支数。每个数最多 128 位。", 18, MUTED, false));
-            final EditText a = input(activity, "第一个数（大于 0）", true);
-            final EditText b = input(activity, "第二个数（大于 0）", true);
-            a.setText(first); b.setText(second);
-            a.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { first = s.toString(); result.removeAllViews(); }
-                @Override public void afterTextChanged(Editable editable) { }
-            });
-            b.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { second = s.toString(); result.removeAllViews(); }
-                @Override public void afterTextChanged(Editable editable) { }
-            });
-            form.addView(text(activity, "第一个数 · 上卦", 18, INK, true)); form.addView(a);
-            form.addView(text(activity, "第二个数 · 下卦", 18, INK, true)); form.addView(b);
-            final CheckBox include = check(activity, "动爻加时支数（默认不加）", includeNumberHour);
+            LinearLayout inputs=XiangViews.row(activity);
+            final EditText a=input(activity,"第一个数",true), b=input(activity,"第二个数",true);
+            a.setSingleLine(true);b.setSingleLine(true);
+            a.setText(first);b.setText(second);
+            a.setContentDescription("第一个正整数，取上卦");
+            b.setContentDescription("第二个正整数，取下卦");
+            a.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+            b.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            XiangViews.across(inputs,a,0);XiangViews.across(inputs,b,8);
+            form.addView(inputs);
+            LinearLayout preview=XiangViews.row(activity);
+            preview.setBackground(JianYiUi.rounded(activity,XiangViews.TEA,0,14));
+            XiangViews.pad(preview,13,9);
+            XiangViews.add(form,preview,10);
+            final CheckBox include=check(activity,"动爻加时支数",includeNumberHour);
             form.addView(include);
-            final Calendar numberTime = Calendar.getInstance(BEIJING, Locale.CHINA);
-            final int[] hourValue = {((numberTime.get(Calendar.HOUR_OF_DAY) + 1) / 2) % 12 + 1};
+            if(numberBranch<1 || numberBranch>12)numberBranch=((Calendar.getInstance(BEIJING,Locale.CHINA).get(Calendar.HOUR_OF_DAY)+1)/2)%12+1;
+            final int[] hourValue={numberBranch};
+            Runnable refresh=()->{
+                result.removeAllViews();
+                first=a.getText().toString();second=b.getText().toString();
+                numberBranch=hourValue[0];
+                JianYiHome.rememberNumbers(activity,first,second,includeNumberHour,numberBranch);
+                YaoViews.numbers(activity,preview,first,second,includeNumberHour?numberBranch:null);
+            };
+            TextWatcher watcher=new TextWatcher(){
+                public void beforeTextChanged(CharSequence v,int s,int n,int after){}
+                public void onTextChanged(CharSequence v,int s,int old,int n){refresh.run();}
+                public void afterTextChanged(Editable v){}
+            };
+            a.addTextChangedListener(watcher);b.addTextChangedListener(watcher);
+            // On small displays keep the answer, both fields and the submit button together after IME resize.
+            Runnable keepFormVisible=()->{
+                if(!form.isShown() || !b.isAttachedToWindow() || !(a.hasFocus()||b.hasFocus()) ||
+                        a.length()==0||b.length()==0||form.getHeight()==0||
+                        scroll.getHeight()<=form.getHeight()+dp(activity,12))return;
+                android.graphics.Rect area=new android.graphics.Rect(0,0,form.getWidth(),form.getHeight());
+                scroll.offsetDescendantRectToMyCoords(form,area);
+                int dy=area.bottom+dp(activity,6)-scroll.getScrollY()-scroll.getHeight();
+                if(dy>0)scroll.scrollBy(0,dy);
+            };
+            View.OnLayoutChangeListener resize=(v,l,t,r,bottom,oldL,oldT,oldR,oldB)->{
+                if(bottom-t>oldB-oldT)scroll.post(keepFormVisible);
+            };
+            b.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+                public void onViewAttachedToWindow(View v){scroll.addOnLayoutChangeListener(resize);}
+                public void onViewDetachedFromWindow(View v){scroll.removeOnLayoutChangeListener(resize);}
+            });
+            if(b.isAttachedToWindow())scroll.addOnLayoutChangeListener(resize);
+            preview.addOnLayoutChangeListener((v,l,t,r,bottom,oldL,oldT,oldR,oldB)->{
+                if(bottom-t!=oldB-oldT)scroll.post(keepFormVisible);
+            });
+            refresh.run();
             final Button hourButton = button(activity, "时支：" + BRANCHES[hourValue[0]] + "（" + hourValue[0] + "）· 点此更改", new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     final String[] options = new String[12];
@@ -1272,7 +1465,7 @@ public final class StudyModules {
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
                                 hourValue[0] = which + 1;
-                                ((Button) form.findViewWithTag("hour_branch")).setText("时支：" + options[which] + " · 点此更改");
+                                ((Button) form.findViewWithTag("hour_branch")).setText("时支：" + options[which] + " · 点此更改");refresh.run();
                                 result.removeAllViews(); dialog.dismiss();
                             }
                         }).setNegativeButton("返回", null).create());
@@ -1281,16 +1474,18 @@ public final class StudyModules {
             hourButton.setTag("hour_branch"); hourButton.setVisibility(includeNumberHour ? View.VISIBLE : View.GONE); form.addView(hourButton);
             include.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
                 @Override public void onCheckedChanged(android.widget.CompoundButton view, boolean checked) {
-                    includeNumberHour = checked; hourButton.setVisibility(checked ? View.VISIBLE : View.GONE); result.removeAllViews();
+                    includeNumberHour = checked; hourButton.setVisibility(checked ? View.VISIBLE : View.GONE); refresh.run();
                 }
             });
-            form.addView(text(activity, "卦数：乾一、兑二、离三、震四、巽五、坎六、艮七、坤八；余 0 时卦取坤、爻取上爻。", 15, MUTED, false));
+            JianYiUi.enter(form);
             form.addView(castingAction(activity, "生成排盘", true, new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     if (!requireQuestion()) return;
                     first = a.getText().toString().trim(); second = b.getText().toString().trim();
                     try {
-                        BigInteger one = MeihuaEngine.parsePositive(first), two = MeihuaEngine.parsePositive(second);
+                        BigInteger[] numbers = readNumbers(a, b);
+                        if (numbers == null) return;
+                        BigInteger one = numbers[0], two = numbers[1];
                         Integer optional = include.isChecked() ? Integer.valueOf(hourValue[0]) : null;
                         MeihuaEngine.Result value = MeihuaEngine.numberTwo(one, two, optional);
                         BigInteger total = one.add(two);
@@ -1310,29 +1505,30 @@ public final class StudyModules {
         void threeForm() {
             form.removeAllViews(); result.removeAllViews();
             selectMode(2);
-            form.addView(text(activity, "三数起卦 · 明确选择取法", 22, INK, true));
-            form.addView(text(activity, "前两个数分别取上卦、下卦。动爻可用第三个数，或用三个数之和；每个数须为正整数，最多 128 位。", 17, MUTED, false));
+            form.addView(Ink.meta(activity,"前两数定上卦与下卦，动爻可以取第三数或三数之和。"));
             final EditText a = input(activity, "三数 · 第一个数（大于 0）", true);
             final EditText b = input(activity, "三数 · 第二个数（大于 0）", true);
             final EditText c = input(activity, "三数 · 第三个数（大于 0）", true);
             a.setText(first); b.setText(second); c.setText(third);
             EditText[] inputs = {a, b, c};
-            String[] labels = {"第一个数 · 上卦", "第二个数 · 下卦", "第三个数 · 动爻取数"};
-            for (int i = 0; i < inputs.length; i++) {
-                final int field = i;
-                inputs[i].addTextChangedListener(new TextWatcher() {
-                    @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
-                    @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
-                        if (field == 0) first = value.toString();
-                        else if (field == 1) second = value.toString();
-                        else third = value.toString();
-                        result.removeAllViews();
-                    }
-                    @Override public void afterTextChanged(Editable editable) { }
-                });
-                form.addView(text(activity, labels[i], 18, INK, true)); form.addView(inputs[i]);
+            String[] labels = {"上卦", "下卦", Ink.narrow(activity)?"第三数":"动爻取数"};
+            LinearLayout entry=XiangViews.row(activity);
+            for(int i=0;i<inputs.length;i++){
+                inputs[i].setContentDescription("第"+(i+1)+"个正整数，"+labels[i]);
+                inputs[i].setSingleLine(true);inputs[i].setHint(labels[i]);XiangViews.pad(inputs[i],6,8);
+                inputs[i].setTextSize(Ink.narrow(activity)?13:15);inputs[i].setGravity(Gravity.CENTER);
+                XiangViews.across(entry,inputs[i],i==0?0:5);
             }
-            form.addView(text(activity, "本次动爻取法", 18, INK, true));
+            XiangViews.add(form,entry,10);
+            Preview preview=new Preview();
+            Runnable refresh=()->{
+                first=a.getText().toString();second=b.getText().toString();third=c.getText().toString();
+                try{
+                    preview.display(MeihuaEngine.numberThree(MeihuaEngine.parsePositive(first),MeihuaEngine.parsePositive(second),
+                        MeihuaEngine.parsePositive(third),sumThree),sumThree?"三数和":"第三数");
+                }catch(IllegalArgumentException invalid){preview.clear();}
+            };
+            preview.watch(refresh,inputs);
             final android.widget.RadioGroup convention = new android.widget.RadioGroup(activity);
             convention.setOrientation(LinearLayout.VERTICAL);
             android.widget.RadioButton direct = new android.widget.RadioButton(activity);
@@ -1347,17 +1543,19 @@ public final class StudyModules {
             convention.check(sumThree ? summed.getId() : direct.getId());
             convention.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
                 @Override public void onCheckedChanged(android.widget.RadioGroup group, int id) {
-                    sumThree = id == 0x5102; result.removeAllViews();
+                    sumThree = id == 0x5102; result.removeAllViews(); refresh.run();
                 }
             });
             form.addView(convention);
-            form.addView(text(activity, "取法：前两数分别定上下卦；动爻按你选择的第三数或三数之和计算。余 0 时卦取坤、爻取上爻。", 15, MUTED, false));
+            form.addView(Ink.meta(activity,"输入正整数。余零时卦取坤，爻取上爻。"));
             form.addView(castingAction(activity, "生成排盘", true, new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     if (!requireQuestion()) return;
                     first = a.getText().toString().trim(); second = b.getText().toString().trim(); third = c.getText().toString().trim();
                     try {
-                        BigInteger one = MeihuaEngine.parsePositive(first), two = MeihuaEngine.parsePositive(second), three = MeihuaEngine.parsePositive(third);
+                        BigInteger[] numbers = readNumbers(a, b, c);
+                        if (numbers == null) return;
+                        BigInteger one = numbers[0], two = numbers[1], three = numbers[2];
                         MeihuaEngine.Result value = MeihuaEngine.numberThree(one, two, three, sumThree);
                         BigInteger total = sumThree ? one.add(two).add(three) : three;
                         String mode = sumThree ? "三数求和取动爻" : "第三数取动爻";
@@ -1396,19 +1594,45 @@ public final class StudyModules {
                 @Override public void run() {
                     if (activity.isFinishing() || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())
                         || scroll == null || result.getParent() == null || scroll.getParent() == null) return;
-                    int top = Math.max(0, result.getTop() - dp(activity, 16));
+                    android.graphics.Rect rect=new android.graphics.Rect(0,0,result.getWidth(),result.getHeight());
+                    scroll.offsetDescendantRectToMyCoords(result,rect);
+                    int top = Math.max(0,rect.top-dp(activity,16));
                     if (animationsEnabled(activity)) scroll.smoothScrollTo(0, top);
                     else scroll.scrollTo(0, top);
                 }
             });
         }
 
+        void showInputError(EditText field, String message) {
+            result.removeAllViews();
+            field.requestFocus();
+            field.setError(message);
+            field.post(() -> {
+                if (!field.isAttachedToWindow() || !field.hasFocus()) return;
+                android.graphics.Rect rect = new android.graphics.Rect(0, 0, field.getWidth(), field.getHeight());
+                field.requestRectangleOnScreen(rect, !animationsEnabled(activity));
+                InputMethodManager keyboard = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (keyboard != null) keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+
+        BigInteger[] readNumbers(EditText... fields) {
+            BigInteger[] values = new BigInteger[fields.length];
+            for (int i = 0; i < fields.length; i++) {
+                try {
+                    values[i] = MeihuaEngine.parsePositive(fields[i].getText().toString());
+                } catch (IllegalArgumentException invalid) {
+                    showInputError(fields[i], "请输入大于零的整数，最多 128 位");
+                    return null;
+                }
+            }
+            return values;
+        }
+
         boolean requireQuestion() {
             askedQuestion = questionInput.getText().toString().trim();
             if (askedQuestion.length() == 0 || AiReadingContext.charCount(askedQuestion) > 500) {
-                questionInput.setError("起卦前请填写1至500字的问题");
-                questionInput.requestFocus();
-                error("请先填写这次所问的事项，最多500字。");
+                showInputError(questionInput, "请写下这次想问的事，最多 500 字");
                 return false;
             }
             return true;
@@ -1530,7 +1754,7 @@ public final class StudyModules {
             changed.addView(text(activity,movingNames.length()==0?"本次没有动爻，本卦不变。":"将全部老阴、老阳动爻反转后得到。",16,MUTED,false));
             changed.addView(new LinesView(activity,changedBits,0),new LinearLayout.LayoutParams(-1,dp(activity,190)));
             addResultClassic(activity,changed,changedCode,0,false); addFullReadingButton(activity,changed,changedCode,"阅读变卦全文");
-            if(noteId!=null&&noteId.length()>0) detail.addView(primaryButton(activity,"AI 解卦 · 200字内（需联网）",new View.OnClickListener(){public void onClick(View v){AiReadingActivity.launch(activity,upper,lower,aiMoving,AiReadingContext.dayanMethod(values),"note:"+noteId,question);}}));
+            if(noteId!=null&&noteId.length()>0) detail.addView(primaryButton(activity,JianYiUi.aiLabel(activity,"AI 解卦 · 200字内（需联网）"),new View.OnClickListener(){public void onClick(View v){AiReadingActivity.launch(activity,upper,lower,aiMoving,AiReadingContext.dayanMethod(values),"note:"+noteId,question);}}));
             final ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(true);scroll.addView(detail);
             showDialog(activity,JianYiUi.dialogBuilder(activity).setTitle("大衍卦解").setView(scroll).setPositiveButton("返回结果",null).create());
             scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,0);}});
@@ -1544,14 +1768,15 @@ public final class StudyModules {
         target.addView(text(activity, method, 14, JianYiUi.SEAL, true));
         target.addView(text(activity, "排盘结果", 26, JianYiUi.BOOK_INK, true));
         LinearLayout overview = castingCard(activity);
-        LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.HORIZONTAL); row.setBaselineAligned(false);
-        addMiniHex(activity, row, "本卦", value.baseCode, value.baseBits(), value.moving);
-        addMiniHex(activity, row, "互卦", value.mutualCode, value.mutualBits(), 0);
-        addMiniHex(activity, row, "变卦", value.changedCode, value.changedBits(), value.moving);
-        overview.addView(row);
-        overview.addView(text(activity, "从下往上数，第 " + value.moving + " 爻动。", 15, JianYiUi.SEAL, true));
+        XiangViews.compare(activity,overview,value.baseCode,value.mutualCode,value.changedCode,value.moving);
         target.addView(overview);
+        Xiang original=Xiang.find(value.baseCode);
+        if(original!=null){
+            LinearLayout tools=XiangViews.row(activity);
+            XiangViews.across(tools,Ink.action(activity,Ink.PLAY,"成卦演示",false,v->showFormation(activity,value)),0);
+            XiangViews.across(tools,Ink.action(activity,Ink.LINEMOVE,"试变一爻",false,v->DiscoverActivity.lab(activity,original.number,value.moving)),9);
+            XiangViews.add(target,tools,12);
+        }else target.addView(castingAction(activity, "演示成卦与变爻", false, view -> showFormation(activity, value)));
         addLearningEntry(activity, target, value);
 
         final Hexagram baseEntry = hexForCode(activity, value.baseCode);
@@ -1572,25 +1797,11 @@ public final class StudyModules {
             target.addView(asked);
         }
         final String aiMethod = method;
-        if (noteId != null && noteId.length() > 0) target.addView(castingAction(activity, "AI 解卦（需联网）", true, new View.OnClickListener() {
+        if (noteId != null && noteId.length() > 0) target.addView(castingAction(activity, JianYiUi.aiLabel(activity, "AI 解卦（需联网）"), true, new View.OnClickListener() {
             @Override public void onClick(View view) {
                 AiReadingActivity.launch(activity, value.upper, value.lower, value.moving, aiMethod, "note:" + noteId, question);
             }
         }));
-    }
-
-    private static void addMiniHex(Activity activity, LinearLayout row, String label, String code, int[] lines, int moving) {
-        LinearLayout item = column(activity);
-        item.setGravity(Gravity.CENTER_HORIZONTAL);
-        item.setPadding(dp(activity, 5), dp(activity, 7), dp(activity, 5), dp(activity, 8));
-        item.setBackground(round(activity, JianYiUi.PAPER, 4, JianYiUi.PAPER_LINE));
-        TextView heading = text(activity, label, 14, JianYiUi.SEAL, true); heading.setGravity(Gravity.CENTER);
-        TextView name = text(activity, hexName(activity, code), 15, INK, true); name.setGravity(Gravity.CENTER); name.setMaxLines(2);
-        item.addView(heading); item.addView(name);
-        item.addView(new MiniLinesView(activity, lines, moving), new LinearLayout.LayoutParams(-1, dp(activity, 112)));
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
-        layout.setMargins(dp(activity, 3), dp(activity, 5), dp(activity, 3), dp(activity, 5));
-        row.addView(item, layout);
     }
 
     private static void addLearningEntry(final Activity activity, LinearLayout target, final MeihuaEngine.Result value) {
@@ -1726,6 +1937,22 @@ public final class StudyModules {
         scroll.setFocusableInTouchMode(true); scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS); scroll.addView(content);
         showDialog(activity, JianYiUi.dialogBuilder(activity).setTitle("成卦与变爻").setView(scroll).setPositiveButton("返回结果", null).create());
         scroll.requestFocus(); scroll.post(new Runnable() { @Override public void run() { scroll.scrollTo(0, 0); } });
+    }
+
+    private static String[] greatImages;
+    static synchronized String imageText(Context context, int number) {
+        if (greatImages==null) {
+            try {
+                JSONArray list = readStudyAsset(context, "appdata/zhouyi-classics.json").getJSONArray("hexagrams");
+                String[] images = new String[65];
+                for (int i=0;i<list.length();i++) {
+                    JSONObject h=list.getJSONObject(i);
+                    images[h.getInt("number")]=h.getString("image");
+                }
+                greatImages=images;
+            } catch (Exception e) { return "原文暂未能载入"; }
+        }
+        return greatImages[number];
     }
 
     private static JSONObject classicForNumber(Context context, int number) throws Exception {
@@ -1885,7 +2112,7 @@ public final class StudyModules {
         TextView view = new TextView(context); view.setText(content); view.setTextSize(size); view.setTextColor(color);
         view.setPadding(0, dp(context, bold ? 10 : 6), 0, dp(context, 6));
         view.setLineSpacing(dp(context, 4), 1.08f);
-        view.setTypeface(Typeface.create(bold ? "serif" : "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        view.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         view.setTextIsSelectable(true); return view;
     }
     private static Button button(Context context, String label, View.OnClickListener action) {
@@ -1931,45 +2158,6 @@ public final class StudyModules {
     }
 
     /** Compact, label-free diagram used by the three-part result overview. */
-    private static final class MiniLinesView extends View {
-        final int[] bottomFirst;
-        final int moving;
-        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        MiniLinesView(Context context, int[] bits, int movingLine) {
-            super(context);
-            bottomFirst = bits.clone(); moving = movingLine;
-            setBackground(round(context, WHITE, 10, 0));
-            setMinimumHeight(dp(context, 112));
-            StringBuilder description = new StringBuilder("卦图：");
-            for (int i = 0; i < bottomFirst.length; i++) {
-                description.append("第").append(i + 1).append("爻").append(bottomFirst[i] == 1 ? "阳" : "阴");
-                if (i + 1 == moving) description.append("动");
-                description.append('；');
-            }
-            setContentDescription(description.toString());
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float density = getResources().getDisplayMetrics().density;
-            float left = 10 * density, right = getWidth() - 10 * density;
-            float spacing = getHeight() / 7f;
-            paint.setStrokeWidth(4.5f * density); paint.setStrokeCap(Paint.Cap.ROUND);
-            for (int row = 0; row < bottomFirst.length; row++) {
-                int index = bottomFirst.length - 1 - row;
-                float y = spacing * (row + 1);
-                paint.setColor(index + 1 == moving ? MOVING : INK);
-                if (bottomFirst[index] == 1) canvas.drawLine(left, y, right, y, paint);
-                else {
-                    float middle = (left + right) / 2f, gap = Math.max(5 * density, (right - left) * .12f);
-                    canvas.drawLine(left, y, middle - gap, y, paint);
-                    canvas.drawLine(middle + gap, y, right, y, paint);
-                }
-            }
-        }
-    }
-
-    /** Paint order is top-first; data, narration and finite entrance order are bottom-first. */
     private static final class LinesView extends View {
         final int[] bottomFirst, transitionFrom;
         final int moving;

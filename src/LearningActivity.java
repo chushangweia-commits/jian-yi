@@ -3,8 +3,6 @@ package com.jianyi.yixue.app;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputFilter;
@@ -26,7 +24,8 @@ import java.util.HashSet;
 
 /** Local courses and worked cases. Course completion is always an explicit learner action. */
 public final class LearningActivity extends Activity {
-    private static final int READING_PAPER = 0xfffffdf8;
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
+    private static final int READING_PAPER = 0xffffffff;
     private static final int READING_LINE = JianYiUi.PAPER_LINE;
     private static final int VERMILION = JianYiUi.SEAL;
     public static final String EXTRA_PAGE = "page";
@@ -51,6 +50,14 @@ public final class LearningActivity extends Activity {
     private boolean returnToCaller;
     private String callerReturnLabel = "返回上一页";
     private String renderedLearningState = "";
+    private Bundle listOffsets=new Bundle();
+    private String listKey(){
+        return "liuyao".equals(page)?"liuyao":indexTab+("cases".equals(indexTab)?caseShelf:"");
+    }
+    private void resumeList(){
+        int y=listOffsets.getInt(listKey(),0);
+        if(y>0)restoreScroll(y);
+    }
 
     public static void openLessonFromOriginal(Activity activity, String id) {
         activity.startActivity(new Intent(activity, LearningActivity.class).putExtra(EXTRA_PAGE, "lesson")
@@ -60,6 +67,11 @@ public final class LearningActivity extends Activity {
     public static void openCaseFromOriginal(Activity activity, String id) {
         activity.startActivity(new Intent(activity, LearningActivity.class).putExtra(EXTRA_PAGE, "case")
             .putExtra(EXTRA_ITEM_ID, id).putExtra(EXTRA_REVEAL, true).putExtra(EXTRA_RETURN_LABEL, "返回原典"));
+    }
+
+    static void fromGuide(Activity a,String id){
+        a.startActivity(new Intent(a,LearningActivity.class).putExtra(EXTRA_PAGE,id.startsWith("L")?"lesson":"case")
+                .putExtra(EXTRA_ITEM_ID,id).putExtra(EXTRA_REVEAL,true).putExtra(EXTRA_RETURN_LABEL,"返回上一页"));
     }
 
     public static void openCaseLibrary(Activity activity) {
@@ -89,6 +101,7 @@ public final class LearningActivity extends Activity {
         if (callerReturnLabel == null || callerReturnLabel.length() > 20) callerReturnLabel = "返回上一页";
         int restoreScroll = -1;
         if (savedInstanceState != null) {
+            if(savedInstanceState.getBundle("list_offsets")!=null)listOffsets=savedInstanceState.getBundle("list_offsets");
             returnToCaller = savedInstanceState.getBoolean("return_to_caller", returnToCaller);
             callerReturnLabel = savedInstanceState.getString("caller_return_label", callerReturnLabel);
             requestedPage = savedInstanceState.getString("page", "index");
@@ -165,6 +178,7 @@ public final class LearningActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         savePosition();
+        out.putBundle("list_offsets",listOffsets);
         out.putString("page", page);
         out.putString("item_id", itemId);
         out.putString("index_tab", indexTab);
@@ -193,7 +207,7 @@ public final class LearningActivity extends Activity {
             savePosition();
             showIndex();
         } else if ("study".equals(indexTab)) {
-            indexTab = "lessons";
+            savePosition();indexTab = "lessons";
             showIndex();
         } else finish();
     }
@@ -315,17 +329,18 @@ public final class LearningActivity extends Activity {
         itemId = "";
         caseThought = null;
         caseRevealed = false;
-        buildPage("学堂", "认清卦象，再练一遍。");
+        buildPage("学堂", "");
         addSchoolTabs("cases".equals(indexTab) ? "cases" : "meihua");
         if ("lessons".equals(indexTab)) {
-            addQuickLesson();
-            content.addView(sectionLabel("继续研习"));
-            addDirectoryRow("五行相生相克", "在彩色图里辨方向，再看体用", v -> openLesson("L05"));
-            addDirectoryRow("专题研习", "学习方位、取象与原典", v -> {
-                indexTab = "study";
-                showIndex();
-            });
             addLearningProgress();
+            addQuickLesson();
+            LinearLayout links=XiangViews.row(this);
+            XiangViews.across(links,Ink.action(this,Ink.EIGHT,"八卦速查",false,v->showQuickNumbers()),0);
+            XiangViews.across(links,Ink.action(this,Ink.MAP,"专题研习",false,v->{
+                savePosition();indexTab = "study";showIndex();
+            }),9);
+            XiangViews.add(content,links,12);
+            content.addView(Ink.item(this,Ink.RIVER,"五行相生相克","沿着生克图，认清谁生谁",v->openLesson("L05")));
         } else if ("study".equals(indexTab)) {
             content.addView(sectionLabel("专题研习"));
         }
@@ -333,52 +348,32 @@ public final class LearningActivity extends Activity {
         content.addView(sectionLabel("更多学习工具"));
         addLearningEntries();
         renderedLearningState = learningState();
+        resumeList();
     }
 
     private void addSchoolTabs(String selected) {
-        LinearLayout tabs = row();
-        addSchoolTab(tabs, "梅花易数", "meihua".equals(selected), v -> {
-            if ("index".equals(page) && "lessons".equals(indexTab)) return;
-            indexTab = "lessons";
-            showIndex();
+        Ink.Tabs tabs = new Ink.Tabs(this,new String[]{"梅花易数","六爻学堂","案例课堂"},which->{
+            if(which==1){if(!"liuyao".equals(page))showLiuyaoStudy();return;}
+            String target=which==0?"lessons":"cases";
+            if("index".equals(page)&&target.equals(indexTab))return;
+            savePosition();indexTab=target;showIndex();
         });
-        addSchoolTab(tabs, "六爻学堂", "liuyao".equals(selected), v -> {
-            if (!"liuyao".equals(page)) showLiuyaoStudy();
-        });
-        addSchoolTab(tabs, "案例课堂", "cases".equals(selected), v -> {
-            if ("index".equals(page) && "cases".equals(indexTab)) return;
-            indexTab = "cases";
-            showIndex();
-        });
+        tabs.select("cases".equals(selected)?2:"liuyao".equals(selected)?1:0);
         content.addView(tabs);
     }
 
-    private void addSchoolTab(LinearLayout tabs, String title, boolean selected, View.OnClickListener listener) {
-        LinearLayout item = column();
-        Button tab = new Button(this);
-        tab.setAllCaps(false);
-        tab.setText(title);
-        tab.setTextSize(14);
-        tab.setTextColor(selected ? VERMILION : JianYiUi.BOOK_MUTED);
-        tab.setSelected(selected);
-        tab.setBackgroundResource(android.R.drawable.list_selector_background);
-        tab.setPadding(0, 0, 0, 0);
-        tab.setMinHeight(dp(48));
-        tab.setOnClickListener(listener);
-        item.addView(tab, params());
-        View line = new View(this);
-        line.setBackgroundColor(selected ? VERMILION : READING_LINE);
-        item.addView(line, new LinearLayout.LayoutParams(-1, dp(2)));
-        tabs.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
+    private void addQuickLesson() {
+        XiangViews.add(content,XiangViews.cover(this,5,"对照读  ·  蒙  需  解","坎的三种样子",
+            "同一个坎，怎样读出泉、云和雨？  ›",v -> XiangReaderActivity.water(this)),15);
     }
 
-    private void addQuickLesson() {
-        LinearLayout leaf = card();
-        TextView tag = caption("八卦基础");
-        tag.setTextColor(VERMILION);
-        leaf.addView(tag);
-        leaf.addView(heading("先天卦数", 24));
-        leaf.addView(body("一乾到八坤，卦数和卦形一起记。"));
+    private void showQuickNumbers() {
+        final android.app.AlertDialog sheet=new android.app.AlertDialog.Builder(this).create();
+        ScrollView sheetScroll=new ScrollView(this);
+        sheet.setView(sheetScroll);LinearLayout leaf=column();XiangViews.pad(leaf,17,17);
+        sheetScroll.addView(leaf);
+        leaf.addView(heading("先天卦数", 21));
+        leaf.addView(caption("点卦形，看三爻怎样对应实物"));
         String[] symbols = {"☰", "☱", "☲", "☳", "☴", "☵", "☶", "☷"};
         for (int start = 0; start < symbols.length; start += 4) {
             LinearLayout values = row();
@@ -389,37 +384,26 @@ public final class LearningActivity extends Activity {
                 value.setContentDescription(name + "，先天数 " + (position + 1));
                 value.setPadding(0, 0, 0, 0);
                 value.setGravity(Gravity.CENTER);
-                value.setBackground(JianYiUi.rounded(this, READING_PAPER, READING_LINE, 0));
-                value.setMinHeight(dp(39));
-                values.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+                final int id = position+1;
+                value.setBackground(JianYiUi.rounded(this,XiangViews.TEA,0,10));
+                value.setMinHeight(dp(46));
+                XiangViews.link(value,null,v -> {sheet.dismiss();TrigramGalleryActivity.open(this,id);});
+                XiangViews.across(values,value,position==start?0:5);
             }
-            leaf.addView(values);
+            XiangViews.add(leaf,values,5);
         }
         LinearLayout actions = row();
         addWeightedButton(actions, "做一道练习", true, v -> {
-            openLesson("L03");
+            sheet.dismiss();openLesson("L03");
             if (lessonQuiz != null) revealTarget(lessonQuiz);
         });
-        addWeightedButton(actions, "看原典", false, v ->
-            MeihuaReferenceActivity.openFullTextSection(this, "MEIHUA_1", 1));
+        addWeightedButton(actions, "看原典", false, v -> {
+            sheet.dismiss();MeihuaReferenceActivity.openFullTextSection(this, "MEIHUA_1", 1);
+        });
         leaf.addView(actions);
         leaf.addView(caption("余数为 0 时取坤 8。"));
-    }
-
-    private void addDirectoryRow(String title, String summary, View.OnClickListener listener) {
-        LinearLayout entry = column();
-        entry.setMinimumHeight(dp(48));
-        entry.setPadding(dp(2), dp(7), dp(2), dp(7));
-        entry.setBackgroundResource(android.R.drawable.list_selector_background);
-        entry.addView(label(title, 17, JianYiUi.BOOK_INK, true));
-        entry.addView(label(summary, 14, JianYiUi.BOOK_MUTED, false));
-        entry.setFocusable(true);
-        entry.setContentDescription(title + "，" + summary);
-        entry.setOnClickListener(listener);
-        content.addView(entry, params());
-        View line = new View(this);
-        line.setBackgroundColor(READING_LINE);
-        content.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        leaf.addView(Ink.action(this,Ink.CLOSE,"收起",false,v->sheet.dismiss()));
+        sheet.show();
     }
 
     public static void openLiuyaoSchool(Activity activity) {
@@ -486,8 +470,19 @@ public final class LearningActivity extends Activity {
             }
             final String id = unit.optString("id");
             String status = preferences.getBoolean("liu_read_" + id, false) ? "已读 · " : "";
-            addButton(content, status + unit.optString("title"), false, v -> showLiuyaoLesson(id));
+            LinearLayout lesson=XiangViews.row(this);
+            XiangViews.pad(lesson,3,10);
+            TextView number=XiangViews.type(this,String.format(java.util.Locale.ROOT,"%02d",i+1),16,JianYiUi.ACCENT,true);
+            number.setGravity(Gravity.CENTER);
+            number.setBackground(JianYiUi.rounded(this,XiangViews.TEA,0,12));
+            lesson.addView(number,dp(42),dp(42));
+            XiangViews.across(lesson,XiangViews.type(this,status+unit.optString("title"),17,JianYiUi.INK,true),10);
+            lesson.addView(caption("  ›"));
+            XiangViews.link(lesson,status+unit.optString("title"),v->showLiuyaoLesson(id));
+            content.addView(lesson);
+            content.addView(JianYiUi.rule(this));
         }
+        resumeList();
     }
 
     private static String liuAnswerKey(String id, int index) {
@@ -508,9 +503,15 @@ public final class LearningActivity extends Activity {
         addButton(content, "返回六爻目录", false, v -> showLiuyaoStudy());
         JSONObject fixture = unit.optJSONObject("fixture");
         if (fixture != null) addLiuyaoPlate(fixture);
+        if(index==0){
+            LinearLayout exercise=card();
+            exercise.addView(heading("动手试排",21));
+            XiangViews.add(exercise,new YaoViews.Worksheet(this),6);
+        }
         JSONArray parts = unit.optJSONArray("parts");
         for (int i = 0; i < parts.length(); i++) {
             JSONArray part = parts.optJSONArray(i);
+            if(index==0 && "纸上试排".equals(part.optString(0)))continue;
             LinearLayout panel = card();
             panel.addView(heading(part.optString(0), 20));
             panel.addView(body(part.optString(1)));
@@ -625,9 +626,17 @@ public final class LearningActivity extends Activity {
                 if (answer == lesson.optJSONObject("quiz").optInt("answer_index")) correct++;
             }
         }
-        LinearLayout progress = card();
-        progress.addView(heading("课程已读 " + completed + " / " + lessons.length(), 23));
-        progress.addView(body("课后题已答 " + attempted + " 道，最近一次答对 " + correct + " 道。"));
+        LinearLayout progress=column();
+        XiangViews.add(content,progress,15);
+        LinearLayout line=XiangViews.row(this);
+        XiangViews.across(line,XiangViews.type(this,"已读 "+completed+" / "+lessons.length()+" 课",15,JianYiUi.INK,true),0);
+        line.addView(Ink.meta(this,"答对 "+correct+" / "+attempted+" 题"));
+        progress.addView(line);
+        android.widget.ProgressBar track=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        track.setMax(lessons.length());track.setProgress(completed);
+        track.setProgressTintList(android.content.res.ColorStateList.valueOf(JianYiUi.SEAL));
+        track.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(JianYiUi.LINE));
+        XiangViews.add(progress,track,5);
         String lastId = preferences.getString("last_lesson", "");
         JSONObject last = find(lessons, lastId);
         if (last == null) last = lessons.optJSONObject(0);
@@ -639,9 +648,9 @@ public final class LearningActivity extends Activity {
             }
         }
         final String continueId = last.optString("id");
-        addButton(progress, (completed == lessons.length() ? "继续复习 · " : "继续学习 · ") + last.optString("title"), true, new View.OnClickListener() {
-            @Override public void onClick(View view) { openLesson(continueId); }
-        });
+        progress.addView(Ink.item(this,Ink.PLAY,last.optString("title"),
+            (completed==lessons.length()?"继续复习":"继续学习")+"  ·  第 "+(indexOf(lessons,continueId)+1)+" 课",
+            v->openLesson(continueId)));
     }
 
     private void addLearningEntries() {
@@ -683,23 +692,26 @@ public final class LearningActivity extends Activity {
                 level = nextLevel;
                 content.addView(sectionLabel(level));
             }
-            LinearLayout item = card();
             final String id = lesson.optString("id");
-            String status = preferences.getBoolean("complete_" + id, false) ? "已完成" : "待学习";
-            item.addView(caption(String.format(java.util.Locale.CHINA, "%02d", i + 1) + "  ·  " + status));
-            item.addView(heading(lesson.optString("title"), 21));
-            TextView summary = body(lesson.optString("summary")); summary.setTextIsSelectable(false); item.addView(summary);
-            item.addView(caption("已完成".equals(status) ? "复习课程　›" : "打开课程　›"));
-            item.setClickable(true); item.setFocusable(true); item.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            item.setContentDescription("学习第" + (i + 1) + "课 " + lesson.optString("title") + "，" + status);
-            item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { openLesson(id); }
-            });
+            String status = preferences.getBoolean("complete_"+id,false) ? "已完成" : "待学习";
+            String info = String.format(java.util.Locale.CHINA,"%02d  ·  %s",i+1,status);
+            View item = XiangViews.entry(this,Xiang.get(lessonArt(id)),lesson.optString("title"),info,v -> openLesson(id));
+            item.setContentDescription("学习第"+(i+1)+"课 "+lesson.optString("title")+"，"+status);
+            content.addView(item);
+            content.addView(JianYiUi.rule(this));
         }
     }
 
+    private int lessonArt(String id) {
+        final int[] images={4,63,1,50,46,36,10,20,24,63,44,50,5,44,11,10,35,53,44,44,20};
+        for(int i=0; i<images.length; i++)
+            if (id.equals(i<9 ? "L0"+(i+1) : "L"+(i+1))) return images[i];
+        return 4;
+    }
+
     private void showCaseIndex() {
-        content.addView(sectionLabel("案例课堂"));
+        XiangViews.add(content,new Ink.Deck(this),14);
+        content.addView(sectionLabel("案例目录"));
         final LinearLayout choices = row();
         content.addView(choices);
         final LinearLayout list = column();
@@ -746,8 +758,14 @@ public final class LearningActivity extends Activity {
         if (checks != null) for (int i = 0; i < checks.length(); i++) {
             if (preferences.getInt(caseCheckKey(id, i), -1) == checks.optJSONObject(i).optInt("answer_index")) passed++;
         }
-        tile.addView(caption(checks == null ? caseKind(item) : "方法练习 · 已通过 " + passed + " / " + checks.length() + " 步"));
-        tile.addView(heading(item.optString("title"), 22));
+        LinearLayout banner=XiangViews.row(this);
+        String method=item.optString("method");
+        banner.addView(new YaoViews.CaseIcon(this,method),dp(61),dp(61));
+        LinearLayout words=XiangViews.col(this);
+        words.addView(caption(checks==null?methodLabel(method):"已通过 "+passed+" / "+checks.length()+" 步"));
+        words.addView(XiangViews.type(this,item.optString("title"),18,JianYiUi.INK,true));
+        XiangViews.across(banner,words,12);
+        tile.addView(banner);
         TextView summary = body(item.optString("summary", item.optString("scenario")));
         summary.setTextIsSelectable(false);
         tile.addView(summary);
@@ -853,6 +871,12 @@ public final class LearningActivity extends Activity {
     }
 
     private void addLessonVisual(LinearLayout parent, String id) {
+        if("L01".equals(id)){
+            XiangViews.add(parent,XiangViews.entry(this,Xiang.get(4),"山水蒙 · 读图","山下出泉，初学从哪里开始？",
+                    v->XiangReaderActivity.open(this,4)),7);
+            YaoViews.walkThrough(this,parent);
+            return;
+        }
         View visual = null;
         if ("L02".equals(id)) visual = new KnowledgeDiagramView(this, "polarity", "");
         else if ("L03".equals(id)) visual = new TrigramMnemonicView(this);
@@ -863,7 +887,21 @@ public final class LearningActivity extends Activity {
         else if ("L19".equals(id)) visual = new ClassicDiagramView(this, "body_use");
         else if ("L20".equals(id)) visual = new ClassicDiagramView(this, "season_strength");
         else if ("L21".equals(id)) visual = new ClassicDiagramView(this, "observation_path");
-        if (visual == null) return;
+        else if ("L04".equals(id) || "L12".equals(id)) visual = FivePhaseRelationView.interactive(this);
+        else if ("L18".equals(id)) visual = new ClassicDiagramView(this,"observation_path");
+        else if ("L07".equals(id) || "L08".equals(id) || "L16".equals(id)) {
+            boolean byTime = "L08".equals(id);
+            MeihuaEngine.Result example = byTime ? MeihuaEngine.time(7,9,5,11)
+                : MeihuaEngine.numberTwo(java.math.BigInteger.ONE,java.math.BigInteger.valueOf(2));
+            parent.addView(caption(byTime ? "例  午年九月初五戌时，21 取巽，32 取坤" : "例  上乾 1，下兑 2，第三爻动"));
+            XiangViews.compare(this,parent,example.baseCode,example.mutualCode,example.changedCode,example.moving);
+            return;
+        } else if ("L13".equals(id)) {
+            visual=XiangViews.cover(this,5,"三卦对照","从云看到雨","看坎怎样随景取象  ›",v -> XiangReaderActivity.water(this));
+        } else {
+            Xiang h=Xiang.get(lessonArt(id));
+            visual=XiangViews.entry(this,h,h.title+" · 读图",h.observation,v -> XiangReaderActivity.open(this,h.number));
+        }
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.setMargins(0, dp(8), 0, dp(14));
         parent.addView(visual, layout);
@@ -1085,43 +1123,23 @@ public final class LearningActivity extends Activity {
         if (computed != null) {
             LinearLayout diagrams = detachedCard();
             diagrams.addView(heading("先看成卦与体用", 22));
-            LinearLayout diagramRow = row();
-            addDiagram(diagramRow, "本卦", computed.optString("base_name"), computed.optString("base_code"), computed.optInt("moving"));
-            addDiagram(diagramRow, "互卦", computed.optString("mutual_name"), computed.optString("mutual_code"), 0);
-            addDiagram(diagramRow, "变卦", computed.optString("changed_name"), computed.optString("changed_code"), 0);
-            diagrams.addView(diagramRow);
+            XiangViews.compare(this,diagrams,computed.optString("base_code"),computed.optString("mutual_code"),
+                computed.optString("changed_code"),computed.optInt("moving"));
             diagrams.addView(body("动爻：第 " + computed.optInt("moving") + " 爻 · 体卦："
                 + MeihuaEngine.trigramName(computed.optInt("body_trigram")) + " · 用卦："
                 + MeihuaEngine.trigramName(computed.optInt("use_trigram"))));
             if (computed.optString("relation").length() > 0) diagrams.addView(caption(computed.optString("relation")));
             target.addView(diagrams, cardParams());
+        } else {
+            target.addView(new ClassicDiagramView(this,"observation_path"),params());
         }
+        JianYiUi.enter(target);
         JSONArray steps = worked.optJSONArray("steps");
         for (int i = 0; i < steps.length(); i++) {
             JSONObject step = steps.optJSONObject(i);
             String title = step.optString("title").replaceFirst("^\\d+[\\s·、.]+", "");
             addTextSection(target, (i + 1) + " · " + title, step.opt("paragraphs"), false);
         }
-    }
-
-    private void addDiagram(LinearLayout row, String label, String name, String code, int moving) {
-        LinearLayout tile = column();
-        tile.setPadding(dp(5), 0, dp(5), 0);
-        TextView title = caption(label);
-        title.setGravity(Gravity.CENTER);
-        tile.addView(title);
-        tile.addView(new HexagramView(code, moving), new LinearLayout.LayoutParams(-1, dp(115)));
-        TextView detail = body(name.length() > 0 ? name : trigramCaption(code));
-        detail.setTextSize(15f);
-        detail.setGravity(Gravity.CENTER);
-        tile.addView(detail);
-        row.addView(tile, new LinearLayout.LayoutParams(0, -2, 1f));
-    }
-
-    private String trigramCaption(String code) {
-        if (!code.matches("[01]{6}")) return "";
-        return MeihuaEngine.trigramName(MeihuaEngine.trigramId(bits(code.substring(3)))) + "上"
-            + MeihuaEngine.trigramName(MeihuaEngine.trigramId(bits(code.substring(0, 3)))) + "下";
     }
 
     private void openNotebook(JSONObject worked, String thought) {
@@ -1197,11 +1215,17 @@ public final class LearningActivity extends Activity {
         content.setPadding(dp(18), dp(10), dp(18), dp(24));
         content.setFocusableInTouchMode(true);
         content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
-        TextView pageTitle = heading(title, 34);
+        TextView pageTitle = heading(title, 31);
         if (android.os.Build.VERSION.SDK_INT >= 28) pageTitle.setAccessibilityHeading(true);
         pageTitle.setPadding(0, dp(7), 0, dp(4));
-        content.addView(pageTitle);
-        content.addView(caption(subtitle));
+        if ("index".equals(page)||"liuyao".equals(page)){
+            LinearLayout bar=XiangViews.row(this);
+            XiangViews.across(bar,pageTitle,0);
+            bar.addView(Ink.iconButton(this,Ink.READ,"易学小辞典",v->DiscoverActivity.terms(this)));
+            bar.addView(Ink.iconButton(this,Ink.FIND,"搜索课程与原典",v->MeihuaReferenceActivity.open(this)));
+            content.addView(bar);
+        }else content.addView(pageTitle);
+        if (!subtitle.isEmpty()) content.addView(caption(subtitle));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         LinearLayout layout = column();
         layout.setFitsSystemWindows(true);
@@ -1217,7 +1241,11 @@ public final class LearningActivity extends Activity {
     }
 
     private void savePosition() {
-        if (preferences == null || scroll == null || changingPage || itemId.length() == 0) return;
+        if(preferences==null||scroll==null||changingPage)return;
+        if("index".equals(page)||"liuyao".equals(page)){
+            listOffsets.putInt(listKey(),scroll.getScrollY());return;
+        }
+        if(itemId.isEmpty())return;
         SharedPreferences.Editor editor = preferences.edit().putInt("scroll_" + page + "_" + itemId, scroll.getScrollY());
         if ("case".equals(page) && caseThought != null) editor.putString("thought_" + itemId, caseThought.getText().toString());
         commit(editor);
@@ -1277,7 +1305,7 @@ public final class LearningActivity extends Activity {
     private LinearLayout detachedCard() {
         LinearLayout view = column();
         view.setPadding(dp(16), dp(16), dp(16), dp(16));
-        view.setBackground(JianYiUi.rounded(this, READING_PAPER, READING_LINE, 2));
+        view.setBackground(JianYiUi.rounded(this, READING_PAPER, READING_LINE, 16));
         return view;
     }
     private LinearLayout chapterHeading(String title) {
@@ -1389,41 +1417,5 @@ public final class LearningActivity extends Activity {
         if ("time".equals(method)) return "时间起卦";
         if ("manual".equals(method)) return "按卦象取数";
         return method;
-    }
-    private static int[] bits(String code) {
-        int[] result = new int[code.length()];
-        for (int i = 0; i < result.length; i++) result[i] = code.charAt(i) == '1' ? 1 : 0;
-        return result;
-    }
-
-    private final class HexagramView extends View {
-        private final String code;
-        private final int moving;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        HexagramView(String code, int moving) {
-            super(LearningActivity.this);
-            this.code = code;
-            this.moving = moving;
-            setContentDescription("卦图，爻从下往上数" + (moving > 0 ? "，第 " + moving + " 爻为动爻" : ""));
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (!code.matches("[01]{6}")) return;
-            float start = getWidth() * 0.10f, end = getWidth() * 0.90f;
-            float gap = getWidth() * 0.12f;
-            float center = getWidth() / 2f;
-            float spacing = getHeight() / 7f;
-            paint.setStrokeWidth(dp(5));
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            for (int i = 0; i < 6; i++) {
-                float y = getHeight() - spacing * (i + 1);
-                paint.setColor(i + 1 == moving ? 0xff9a3412 : JianYiUi.INK);
-                if (code.charAt(i) == '1') canvas.drawLine(start, y, end, y, paint);
-                else {
-                    canvas.drawLine(start, y, center - gap, y, paint);
-                    canvas.drawLine(center + gap, y, end, y, paint);
-                }
-            }
-        }
     }
 }

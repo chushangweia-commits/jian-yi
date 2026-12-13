@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 
 /** Opt-in personal DeepSeek conversation, with a fixed locally calculated hexagram. */
 public final class AiReadingActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(JianYiUi.withReadingScale(base)); }
     private AiReadingStore store;
     private AiReadingStore.Session session;
     private JSONObject facts;
@@ -40,6 +41,7 @@ public final class AiReadingActivity extends Activity {
     private Button send;
     private int generation, historyOffset;
     private boolean busy;
+    private boolean guided; // first AI use without a saved key: setup comes before the chat
     private DeepSeekClient.Cancellation cancellation;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
 
@@ -72,7 +74,9 @@ public final class AiReadingActivity extends Activity {
                 LiuYaoActivity.open(this,session.reference.substring(5),session.id);finish();return;
             }
             if(session!=null)facts=AiReadingContext.facts(this,session.upper,session.lower,session.moving,session.method);
-            if(getIntent().getBooleanExtra("settings",false)||(saved!=null&&"settings".equals(saved.getString("mode"))))showSettings();else showChat();
+            boolean wantsSettings=getIntent().getBooleanExtra("settings",false)||(saved!=null&&"settings".equals(saved.getString("mode")));
+             if(!wantsSettings&&saved==null&&session!=null&&facts!=null&&session.history.length()==0&&!AiSettings.hasKey(this)){guided=true;wantsSettings=true;}
+             if(wantsSettings)showSettings();else showChat();
         }catch(Exception e){page("AI 解卦");content.addView(text("本次卦例未能载入，请返回重新打开。",16,false));}
     }
     private String extra(String name){String s=getIntent().getStringExtra(name);return s==null?"":s;}
@@ -109,7 +113,7 @@ public final class AiReadingActivity extends Activity {
             for(int i=0;i<session.history.length();i++){JSONObject message=session.history.optJSONObject(i);boolean user=i%2==0;LinearLayout bubble=card(user?"你问":"简易 · AI 解读");String body=message.optString("content","");bubble.addView(text(body,16,false));if(!user){bubble.addView(text(AiReadingContext.charCount(body)+" / "+answerLimit+" 字",12,false));bubble.addView(text(AiReadingContext.verificationText(this,facts,body),12,true));addCitationLinks(bubble);}content.addView(bubble);}
         }
         if(session.history.length()>0&&session.history.length()<16)content.addView(button("追问：具体怎样做？",false,new View.OnClickListener(){public void onClick(View v){insertSuggestion("能结合这个卦，说明我下一步具体怎样做吗？");}}));
-        status=text(AiSettings.hasKey(this)?(session.method.startsWith("大衍筮法:")?"回答依据大衍筮法与《周易》经文，不使用梅花体用。":"回答用于梅花易数研习，卦意仍需结合现实核实。"):"尚未配置 API Key，请先打开 API 设置。",13,false);content.addView(status);
+        status=text(AiSettings.hasKey(this)?(session.method.startsWith("大衍筮法:")?"回答依据大衍筮法与《周易》经文，不使用梅花体用。":"回答用于梅花易数研习，卦意仍需结合现实核实。"):"AI 解读尚未开启，请先点上方“API 设置”完成设置。",13,false);content.addView(status);
         LinearLayout composer=column();composer.setPadding(dp(18),dp(10),dp(18),dp(12));composer.setBackgroundColor(JianYiUi.WHITE);
         input=new EditText(this);JianYiUi.styleInput(input);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setMinLines(2);input.setMaxLines(4);input.setGravity(Gravity.TOP);input.setHint(session.history.length()==0?"输入所问事项（最多500字）":"继续追问这一个卦（最多500字）");input.setFilters(new InputFilter[]{new UnicodeQuestionFilter()});input.setText(session.draft);composer.addView(input,new LinearLayout.LayoutParams(-1,-2));
         counter=text("",12,false);composer.addView(counter);input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){updateCount();}public void afterTextChanged(Editable e){}});updateCount();
@@ -169,17 +173,32 @@ public final class AiReadingActivity extends Activity {
         }catch(final Exception e){runOnUiThread(new Runnable(){public void run(){if(request!=generation||session!=requestSession||isFinishing())return;busy=false;cancellation=null;showChat();status.setText(e instanceof DeepSeekClient.ApiException?e.getMessage():"解读未完成，请检查网络、API Key 或余额后重试。");}});}}});
     }
     private void cancelRequest(String message){if(!busy)return;generation++;busy=false;if(cancellation!=null)cancellation.cancel();cancellation=null;if(send!=null){send.setText("发送并解卦");send.setEnabled(true);}if(input!=null)input.setEnabled(true);if(status!=null)status.setText(message);}
+    private void openPlatform(){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://platform.deepseek.com/api_keys")));}
+        catch(Exception e){android.widget.Toast.makeText(this,"没有找到浏览器，请手动打开 platform.deepseek.com。",android.widget.Toast.LENGTH_LONG).show();}
+    }
     private void showSettings(){
-        if(busy)cancelRequest("本次请求已停止。");mode="settings";page("AI 设置");
-        LinearLayout c=card("DeepSeek · 个人测试");c.addView(text("仅点击 AI 解卦的发送按钮时联网，原有学习与起卦功能可离线使用。",16,false));c.addView(text("密钥保存在本机 Android 密钥库保护的存储中，不加入卦例备份。联网解读按你的 DeepSeek 账号计费。",13,false));c.addView(text(AiSettings.hasKey(this)?"当前：已配置密钥（不显示原文）":"当前：尚未配置密钥",15,true));
-        final EditText key=new EditText(this);JianYiUi.styleInput(key);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint(AiSettings.hasKey(this)?"填写新 API Key 可替换现有密钥":"粘贴你的 DeepSeek API Key");key.setSaveEnabled(false);key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(512)});if(Build.VERSION.SDK_INT>=26)key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);c.addView(key);
-        final TextView notice=text("填写密钥后点保存；保存不会自动发起 API 请求。",13,false);c.addView(notice);
-        c.addView(button("保存密钥",true,new View.OnClickListener(){public void onClick(View v){try{AiSettings.saveKey(AiReadingActivity.this,key.getText().toString());key.setText("");hideKeyboard();showSettings();}catch(Exception e){notice.setText("密钥未能保存，请检查内容；需要 Android 7 或更高版本。");}}}));
-        c.addView(button("清除本机密钥",false,new View.OnClickListener(){public void onClick(View v){JianYiUi.showDialog(AiReadingActivity.this,JianYiUi.dialogBuilder(AiReadingActivity.this).setTitle("清除本机密钥？").setMessage("会移除已保存密钥。已有卦例和对话保留；之后可以填写新密钥。").setNegativeButton("取消",null).setPositiveButton("清除",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){try{AiSettings.clearKey(AiReadingActivity.this);showSettings();}catch(Exception e){notice.setText("密钥未能清除，请重试。");}}}).create());}}));
+        if(busy)cancelRequest("本次请求已停止。");mode="settings";page("AI 解读设置");
+        final boolean has=AiSettings.hasKey(this);
+        if(!has){
+            LinearLayout steps=card("开启 AI 解读");
+            steps.addView(text("AI 解读由 DeepSeek 提供，需要用你自己的账号。只需三步：",16,false));
+            steps.addView(text("1　打开 DeepSeek 开放平台，注册账号，按需充值（按实际用量计费）。",15,false));
+            steps.addView(text("2　在“API keys”页面创建一把密钥，并复制。",15,false));
+            steps.addView(text("3　回到这里，粘贴到下方并保存。",15,false));
+            steps.addView(button("打开 DeepSeek 开放平台",true,new View.OnClickListener(){public void onClick(View v){openPlatform();}}));
+            content.addView(steps);
+        }
+        LinearLayout c=card(has?"AI 解读已开启":"粘贴密钥");
+        c.addView(text(has?"密钥保存在本机 Android 密钥库保护的存储中，不加入卦例备份。联网解读按你的 DeepSeek 账号计费。":"密钥只保存在本机，不加入卦例备份。保存本身不会联网；只有点击发送时才会请求 DeepSeek。",14,false));
+        final EditText key=new EditText(this);JianYiUi.styleInput(key);key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint(has?"填写新 API Key 可替换现有密钥":"粘贴你的 DeepSeek API Key");key.setSaveEnabled(false);key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(512)});if(Build.VERSION.SDK_INT>=26)key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);c.addView(key);
+        final TextView notice=text("",13,false);c.addView(notice);
+        c.addView(button("保存密钥",true,new View.OnClickListener(){public void onClick(View v){try{AiSettings.saveKey(AiReadingActivity.this,key.getText().toString());key.setText("");hideKeyboard();if(guided&&session!=null&&facts!=null){guided=false;showChat();}else showSettings();}catch(Exception e){notice.setText("密钥未能保存，请检查内容；需要 Android 7 或更高版本。");}}}));
+        if(has)c.addView(button("清除本机密钥",false,new View.OnClickListener(){public void onClick(View v){JianYiUi.showDialog(AiReadingActivity.this,JianYiUi.dialogBuilder(AiReadingActivity.this).setTitle("清除本机密钥？").setMessage("会移除已保存密钥。已有卦例和对话保留；之后可以填写新密钥。").setNegativeButton("取消",null).setPositiveButton("清除",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){try{AiSettings.clearKey(AiReadingActivity.this);showSettings();}catch(Exception e){notice.setText("密钥未能清除，请重试。");}}}).create());}}));
         c.addView(text("安装包不包含任何 API Key。更换或清除只影响本机使用；撤销旧密钥需在 DeepSeek 控制台操作。",13,false));content.addView(c);
         LinearLayout privacy=card("发送范围与保存");privacy.addView(text("发送当前问题、本次固定排盘、对应体系的经文或规则，以及本次问答。其他卦例、复盘与标签不发送。完整问答会保存在本机，并随卦例备份一同导出和恢复；API Key 始终不加入备份。",14,false));content.addView(privacy);
         content.addView(button("查看本机对话",false,new View.OnClickListener(){public void onClick(View v){historyOffset=0;showHistory();}}));
-        if(session!=null)content.addView(button("返回本次解卦",false,new View.OnClickListener(){public void onClick(View v){showChat();}}));
+        if(session!=null&&!(guided&&!has))content.addView(button("返回本次解卦",false,new View.OnClickListener(){public void onClick(View v){showChat();}}));
     }
     private void showHistory() {
         cancelRequest("本次请求已停止，输入保留。"); mode="history"; page("本机 AI 对话");
@@ -221,7 +240,7 @@ public final class AiReadingActivity extends Activity {
     }
     private void newSession(){cancelRequest("本次请求已停止。");try{String subject=session.subject;if(session.reference.startsWith("note:")){NotebookRecord note=NotebookStore.get(this).find(session.reference.substring(5));if(note!=null)subject=note.question;}session=store.create(session.reference,session.upper,session.lower,session.moving,session.method,"","",subject);facts=AiReadingContext.facts(this,session.upper,session.lower,session.moving,session.method);showChat();}catch(Exception e){status.setText("未能新建对话，请稍后重试。");}}
     private void hideKeyboard(){View focus=getCurrentFocus();if(focus!=null)((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);}
-    @Override public void onBackPressed(){if(busy)cancelRequest("本次请求已停止。");keepDraft();if(!"chat".equals(mode)&&session!=null){showChat();return;}super.onBackPressed();}
+    @Override public void onBackPressed(){if(busy)cancelRequest("本次请求已停止。");keepDraft();if(!"chat".equals(mode)&&session!=null&&!(guided&&!AiSettings.hasKey(this))){showChat();return;}super.onBackPressed();}
     @Override public void onSaveInstanceState(Bundle out){keepDraft();if(session!=null)out.putString("session_id",session.id);out.putString("mode",mode);super.onSaveInstanceState(out);}
     @Override protected void onStop(){keepDraft();cancelRequest("已停止后台请求，输入保留。");super.onStop();}
     @Override protected void onDestroy(){cancelRequest("");worker.shutdownNow();store.close();super.onDestroy();}
